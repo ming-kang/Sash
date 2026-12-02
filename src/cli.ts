@@ -112,7 +112,7 @@ program
 
 program
   .command("doctor")
-  .description("Diagnose installation, runtime, ports and Windows integration.")
+  .description("Diagnose installation, runtime, ports and desktop/TUN integration.")
   .option("--json", "Output JSON")
   .action(
     lazyCommand(async (opts: { json?: boolean }) =>
@@ -360,7 +360,7 @@ const helpDetails: Record<string, string> = {
   proxy:
     "Enabling requires a healthy running Core.\nTurning it off restores the previous system proxy settings.",
   mode: "The mode applies to the current Core session.\nApplying the saved configuration may reset it.",
-  auto: "Available on Windows with a supported global npm installation, and on\nLinux desktops through an XDG autostart entry.\nSash may start to save a change. Core is not started by this command.",
+  auto: "Available on Windows (global npm installation), macOS (LaunchAgent),\nand Linux (XDG autostart entry).\nSash may start to save a change. Core is not started by this command.",
   logs: "Examples:\n  sash logs -f\n  sash logs --errors\n  sash logs --daemon --errors\n  sash logs --startup\n\n--startup cannot be combined with --daemon or --errors.\nSet SASH_DEBUG=1 to include stack traces for CLI errors.",
   update:
     "Examples:\n  sash update\n  sash update --check\n  sash update v1.19.31\n  sash update --cancel\n\nReplacing a running Core briefly interrupts proxy connections.\nCtrl+C requests download cancellation. An interrupted command exits 130.",

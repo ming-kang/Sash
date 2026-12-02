@@ -1,6 +1,6 @@
 # Sash User & Operations Guide
 
-Sash is a network toolbox for developers, learning and research. Use the CLI for commands and the built-in dashboard for profiles, settings and live traffic. Node.js 24 or newer is required; Windows is the primary desktop platform.
+Sash is a network toolbox for developers, learning and research. Use the CLI for commands and the built-in dashboard for profiles, settings and live traffic. Node.js 24 or newer is required on Windows, macOS, or Linux (x64 and arm64).
 
 [Backend architecture](./backend.md) · [Frontend architecture](./frontend.md) · [Start at login](./autostart.md)
 
@@ -16,7 +16,7 @@ Bare `sash` reads status once. `sash <command> --help` lists every option; `--js
 
 - Lifecycle: `start`, `restart` (apply saved settings), `stop` (`--core` keeps Sash up), `web` (open the dashboard), `status` (`--watch`, `--verbose`, `--delay <node>`), `doctor`, `logs`.
 - Profiles: `sash profile list | use | add | update | rename | remove`. A profile argument is its full ID or a unique exact name. `update --all` continues past failures and exits `1` with per-profile errors.
-- Runtime: `mode rule|global|direct`, `proxy on|off|status` (Windows system proxy), `tun`, `auto` (start at login).
+- Runtime: `mode rule|global|direct`, `proxy on|off|status` (system proxy), `tun`, `auto` (start at login).
 - Downloads: `update` (Core) and `upgrade` (Sash itself) are daemon-owned: closing the terminal leaves them running, and `status` reports progress. Ctrl+C on `update`/`start`/`restart` cancels a running download (exit 130); `sash update --cancel` does the same from another terminal. Only one Core download runs at a time.
 
 Typical flow:
@@ -39,9 +39,9 @@ sash restart
 
 | Platform | What `helper install` does | After `sash update` |
 | --- | --- | --- |
-| Windows | Installs the `SashTun` service — downloaded from this Sash version's GitHub Release — which runs Core as LocalSystem | Nothing |
-| macOS | setuid root on the Core executable | Run `helper install` again |
-| Linux | `cap_net_admin,cap_net_bind_service` on the Core executable (pkexec, or `SASH_TUN_HELPER_AUTH=sudo`; a successful sudo choice is reused until `SASH_TUN_HELPER_AUTH=pkexec` is used once) | Run `helper install` again |
+| Windows | Installs the `SashTun` service (downloaded from this Sash version's GitHub Release), which runs Core as LocalSystem and holds static WFP kill-switch filters across Core crashes | Nothing |
+| macOS | Sets setuid root on the Core executable and anchors a `pf` kill switch (`dev.astralyn.sash`) | Run `helper install` again |
+| Linux | Grants `cap_net_admin,cap_net_bind_service` on the Core executable and installs a root-owned guard for fail-closed routing and `systemd-resolved` DNS (pkexec, or `SASH_TUN_HELPER_AUTH=sudo`; a successful sudo choice is reused until `SASH_TUN_HELPER_AUTH=pkexec` is used once) | Run `helper install` again |
 
 `sash tun helper status` reports a helper serving another data folder or an older protocol; `install` replaces it, `uninstall` removes the grant (disable TUN first). A TUN Core that fails to start rolls the saved TUN setting back.
 
@@ -109,9 +109,9 @@ The target is npm `latest` or an exact version, so upgrades and downgrades work 
 
 ## Status and troubleshooting
 
-`sash doctor` checks installation, files, ports and Windows integration — start there for problems. `sash status --verbose` adds the applied profile, installed/running versions, download transport and config paths; `--watch` follows changes and survives Sash restarts. `sash status --delay <node>` runs an explicit latency probe; naming a group tests its selected outbound.
+`sash doctor` checks installation, files, ports and desktop/TUN integration — start there for problems. `sash status --verbose` adds the applied profile, installed/running versions, download transport and config paths; `--watch` follows changes and survives Sash restarts. `sash status --delay <node>` runs an explicit latency probe; naming a group tests its selected outbound.
 
-`System Proxy` reports the observed Windows setting — a mismatch with Sash's saved preference warns rather than hides. Turning it off restores the previous Windows values, which may themselves enable another proxy. Desktop proxy and login startup are Windows-only; `doctor` may report VPN/dial-up proxy records Sash does not manage.
+`System Proxy` reports the observed OS setting — a mismatch with Sash's saved preference warns rather than hides. Turning it off restores only values Sash still owns, which may themselves enable another proxy. System proxy supports Windows (LAN settings; `doctor` may still note unmanaged VPN/dial-up records), macOS (active network services via `networksetup`), and Linux (GNOME and KDE Plasma; other desktops and headless sessions report unsupported and reject `sash proxy on`).
 
 Geodata failures: Core downloads databases itself, ignoring `HTTP_PROXY`; Sash then tries the mirrors, then fetches them through the verified release pipeline. If all fail, seed the files manually (offline install above) or set a reachable `geox-url` in the profile.
 

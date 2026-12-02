@@ -10,7 +10,7 @@ Sash runs one background process per data folder. The CLI and dashboard use its 
 
 [daemon/entry.ts](../src/daemon/entry.ts) acquires the instance lock, loads state, recovers interrupted Core/proxy operations, then opens the listener — the local API and dashboard work whether Core exists or not. [daemon/app.ts](../src/daemon/app.ts) wires the services; [DaemonGate](../src/daemon/context.ts) serializes saved-state and lifecycle mutations in memory while reads and live Core requests run independently. Preparation stays outside the queue: a prepared candidate is published only if the profile/restart-requiring target and runtime epoch it was built against are still current.
 
-Process locks coordinate instance startup and per-user Windows operations; ordinary writes use the in-memory queue. Lock contenders hold unique bakery tickets, so recovering a dead owner cannot evict a successor's lock.
+Process locks coordinate instance startup and OS-level desktop/login operations; ordinary writes use the in-memory queue. Lock contenders hold unique bakery tickets, so recovering a dead owner cannot evict a successor's lock.
 
 ## Saved state
 
@@ -36,8 +36,8 @@ TUN changes only *how Core gets privilege* — the controller, reloads, logs and
 
 Each platform acts on the managed `bin/mihomo` itself, so no Core version is pinned:
 
-- **Windows:** a LocalSystem service built from `helper/` owns start/stop. Core path, data folder, configuration and log paths are fixed service arguments; its pipe admits only the installing account and accepts only `status`/`start`/`stop` — it never takes a path, arguments or configuration, so `sash update` needs no reinstall. Core runs inside a kill-on-close job and cannot outlive the service.
-- **macOS:** the Core file is setuid root; **Linux:** it carries `cap_net_admin,cap_net_bind_service`. A Core update replaces the file and drops the grant, so `helper install` must run again.
+- **Windows:** a LocalSystem service built from `helper/` owns start/stop and holds static WFP kill-switch filters across Core crashes. Core path, data folder, configuration and log paths are fixed service arguments; its pipe admits only the installing account and accepts only `status`/`start`/`stop`/`unguard` — it never takes a path, arguments or configuration, so `sash update` needs no reinstall. Core runs inside a kill-on-close job and cannot outlive the service.
+- **macOS:** the Core file is setuid root and `helper install` anchors a `pf` kill switch (`dev.astralyn.sash`). **Linux:** the Core file carries `cap_net_admin,cap_net_bind_service` and `helper install` installs a root-owned guard (`/usr/local/libexec/sash-tun-guard`) for fail-closed routing and `systemd-resolved` DNS. On both platforms a Core update replaces the file and drops the grant, so `helper install` must run again.
 
 `protocolVersion` in [helper/server.go](../helper/server.go) and `HELPER_PROTOCOL` in [tun-platform/helper-pipe.ts](../src/tun-platform/helper-pipe.ts) must change together, and only when the request or reply shape changes — Sash reports a protocol mismatch as needing reinstall, so such a change belongs in the changelog. [RELEASING.md](../RELEASING.md) covers how the helper is published.
 
@@ -63,4 +63,4 @@ Status projects saved vs. running state through `configuration: {pending, pendin
 - **Transport:** check loopback `Host`/`Origin` at HTTP and WebSocket entry; controller traffic always goes direct, independently of download-proxy settings.
 - **Credentials:** the browser holds no credential — provenance is what the browser enforces, so nothing exists to hand off, expire or revoke, and every local account is inside the trust boundary. Child environments are scrubbed; only Sash itself receives `GITHUB_TOKEN`/`GH_TOKEN` for release downloads.
 - **Persistence:** state writes go through [fs-atomic.ts](../src/fs-atomic.ts); private state and logs use `0600` and never follow symlinks on append.
-- **System proxy:** capture/apply OS snapshots only; targets, ownership comparisons and status projection are pure functions. Restore only values Sash still owns, preserving later changes by other applications; a per-user lock coordinates different data folders. See [Automatic Startup](./autostart.md) for the login registration.
+- **System proxy:** capture/apply OS snapshots only (Windows, macOS, Linux GNOME/KDE); targets, ownership comparisons and status projection are pure functions. Restore only values Sash still owns, preserving later changes by other applications; a lock coordinates concurrent changes (per-user across data folders on Windows). See [Automatic Startup](./autostart.md) for the login registration.
