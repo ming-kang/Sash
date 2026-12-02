@@ -90,6 +90,33 @@ describe("mihomo-config", () => {
       }
     });
 
+    it("sends a clash-verge versioned user agent so gateways do not filter newer protocols", async () => {
+      const text = 'proxies: []\nrules: ["DOMAIN,example.test,DIRECT"]\n';
+      const agents: string[] = [];
+      const server = http.createServer((req, res) => {
+        agents.push(req.headers["user-agent"] ?? "");
+        res.end(text);
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const address = server.address();
+      assert.ok(address && typeof address === "object");
+      try {
+        await fetchSubscriptionProfile(`http://127.0.0.1:${address.port}`);
+        assert.ok(agents.length > 0);
+        for (const agent of agents) {
+          assert.match(
+            agent,
+            /^clash-verge\/v\d+\.\d+\.\d+/,
+            "v2board-style gateways gate hysteria2/anytls behind a clash-verge version",
+          );
+          assert.ok(agent.includes("sash"), "user agent keeps the sash token");
+        }
+      } finally {
+        server.closeAllConnections();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
     it("rejects a subscription body that is not a core configuration document", async () => {
       const server = http.createServer((_req, res) => res.end("scalar"));
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

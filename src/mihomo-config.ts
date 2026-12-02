@@ -168,8 +168,9 @@ export async function fetchSubscriptionProfile(
       signal,
       attempts: 3,
       deadlineMs: remainingDeadlineMs,
-      // A clash-format UA hints subscription gateways to return Clash config.
-      headers: { "user-agent": "clash.meta; mihomo; sash" },
+      // v2board-style gateways only serve hysteria2/anytls nodes to a
+      // clash-verge UA with a recent version; plainer clash UAs get a filtered set.
+      headers: { "user-agent": "clash-verge/v2.5.10; mihomo; sash" },
     });
     if (res.statusCode < 300 || res.statusCode >= 400) break;
     const locationHeader = firstHeader(res.headers.location);

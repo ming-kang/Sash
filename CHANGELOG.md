@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Subscription downloads now identify as a current Clash Verge release (`clash-verge/v2.5.10; mihomo; sash`) instead of a plain Clash Meta client: v2board-style subscription gateways gate hysteria2 and anytls nodes behind a recognized clash-verge version and silently replaced them with a placeholder entry, so affected subscriptions now arrive with their full node list.
+
 ## [0.7.5] - 2026-11-27
 
 ### Fixed
