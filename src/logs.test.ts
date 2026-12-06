@@ -4,7 +4,7 @@ import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, it, vi } from "vitest";
+import { afterEach, describe, it, vi } from "vitest";
 import { runLogs } from "./commands/logs.js";
 import {
   followLogFile,
@@ -64,6 +64,96 @@ describe("log line counts", () => {
       else process.env.SASH_HOME = previousHome;
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("sash logs --json", () => {
+  const originalHome = process.env.SASH_HOME;
+  const originalExitCode = process.exitCode;
+  const roots: string[] = [];
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.exitCode = originalExitCode;
+    if (originalHome === undefined) delete process.env.SASH_HOME;
+    else process.env.SASH_HOME = originalHome;
+    for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  function captureStdout(): () => string {
+    let output = "";
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+      output += String(chunk);
+      return true;
+    });
+    return () => output;
+  }
+
+  function logHome(): ReturnType<typeof sashLayout> {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "sash-logs-json-test-"));
+    roots.push(root);
+    process.env.SASH_HOME = root;
+    const layout = sashLayout(root);
+    fs.mkdirSync(layout.logsDir, { recursive: true });
+    return layout;
+  }
+
+  it("emits one structured snapshot for every log source", async () => {
+    const layout = logHome();
+    const cases = [
+      { options: {}, file: layout.coreLogFile, source: "core" },
+      { options: { errors: true }, file: layout.coreErrLogFile, source: "core-errors" },
+      { options: { daemon: true }, file: layout.daemonLogFile, source: "daemon" },
+      {
+        options: { daemon: true, errors: true },
+        file: layout.daemonErrLogFile,
+        source: "daemon-errors",
+      },
+      { options: { startup: true }, file: layout.sashLogFile, source: "startup" },
+    ];
+    for (const { options, file, source } of cases) {
+      fs.writeFileSync(file, "first\nsecond\nthird\n");
+      const output = captureStdout();
+      await runLogs({ ...options, lines: 2, json: true });
+      assert.deepEqual(JSON.parse(output()), { source, file, lines: ["second", "third"] });
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("represents a missing or empty log as an empty snapshot", async () => {
+    const layout = logHome();
+    const missingOutput = captureStdout();
+    await runLogs({ json: true });
+    assert.deepEqual(JSON.parse(missingOutput()), {
+      source: "core",
+      file: layout.coreLogFile,
+      lines: [],
+    });
+    vi.restoreAllMocks();
+
+    fs.writeFileSync(layout.coreLogFile, "\n\n");
+    const emptyOutput = captureStdout();
+    await runLogs({ json: true });
+    assert.deepEqual(JSON.parse(emptyOutput()), {
+      source: "core",
+      file: layout.coreLogFile,
+      lines: [],
+    });
+  });
+
+  it("rejects incompatible sources and follow mode as structured errors", async () => {
+    logHome();
+    const sourceError = captureStdout();
+    await runLogs({ json: true, startup: true, daemon: true });
+    assert.equal(process.exitCode, 1);
+    assert.match(JSON.parse(sourceError()).error, /--startup.*--daemon/);
+    vi.restoreAllMocks();
+    process.exitCode = originalExitCode;
+
+    const followError = captureStdout();
+    await runLogs({ json: true, follow: true });
+    assert.equal(process.exitCode, 1);
+    assert.match(JSON.parse(followError()).error, /--json.*--follow/);
   });
 });
 

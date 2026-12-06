@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `sash logs --json` emits a structured snapshot with the selected source, file path and log lines; `sash web --json` emits the dashboard URL without opening a browser.
+
+### Fixed
+
+- PowerShell completion now includes TUN commands and the `logs`/`web` JSON flags.
+
 ## [0.7.6] - 2026-12-02
 
 ### Fixed

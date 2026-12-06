@@ -16,7 +16,7 @@ export function fileIdentity(stat: fs.Stats): string {
 export function readLogTail(
   file: string,
   lineCount: number,
-): { text: string; cursor: LogFileCursor } {
+): { lines: string[]; cursor: LogFileCursor } {
   if (!Number.isSafeInteger(lineCount) || lineCount <= 0) throw new Error("Invalid log line count");
   let fd: number | undefined;
   try {
@@ -42,9 +42,9 @@ export function readLogTail(
       }
     }
     if (lines.length < lineCount && pending.trim()) lines.push(pending);
-    return { text: lines.reverse().join("\n"), cursor };
+    return { lines: lines.reverse(), cursor };
   } catch (error) {
-    if (errnoCode(error) === "ENOENT") return { text: "", cursor: { identity: null, offset: 0 } };
+    if (errnoCode(error) === "ENOENT") return { lines: [], cursor: { identity: null, offset: 0 } };
     throw error;
   } finally {
     if (fd !== undefined) fs.closeSync(fd);

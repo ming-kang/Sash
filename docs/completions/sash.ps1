@@ -12,6 +12,7 @@ Register-ArgumentCompleter -Native -CommandName sash, sash.cmd, sash.ps1 -Script
         doctor = 'Check installation and runtime diagnostics'
         profile = 'Manage saved profiles'
         proxy = 'Inspect or set the system proxy'
+        tun = 'Inspect or set TUN and manage its privilege helper'
         mode = 'Change the running routing mode'
         logs = 'Read runtime logs'
         update = 'Update Core'
@@ -42,11 +43,13 @@ Register-ArgumentCompleter -Native -CommandName sash, sash.cmd, sash.ps1 -Script
         'profile rename' = @('--json')
         'profile remove' = @('--json')
         proxy = @('--json')
+        tun = @('--json')
+        'tun helper' = @('--json')
         mode = @('--json')
-        logs = @('-n', '--lines', '-f', '--follow', '--errors', '--daemon', '--startup')
+        logs = @('-n', '--lines', '-f', '--follow', '--errors', '--daemon', '--startup', '--json')
         update = @('--check', '--cancel', '--json')
         upgrade = @('--check', '--no-restart', '--json')
-        web = @('--no-open')
+        web = @('--no-open', '--json')
     }
     $descriptions = @{
         '--version' = 'Print the Sash version'
@@ -104,6 +107,8 @@ Register-ArgumentCompleter -Native -CommandName sash, sash.cmd, sash.ps1 -Script
             $command = $argument
         } elseif ($command -eq 'profile' -and $profiles.Contains($argument)) {
             $command = "profile $argument"
+        } elseif ($command -eq 'tun' -and $argument -eq 'helper') {
+            $command = 'tun helper'
         } else {
             $operands.Add($argument)
         }
@@ -119,6 +124,15 @@ Register-ArgumentCompleter -Native -CommandName sash, sash.cmd, sash.ps1 -Script
         $candidates['on'] = 'Enable'
         $candidates['off'] = 'Disable'
         $candidates['status'] = 'Inspect current state'
+    } elseif ($operands.Count -eq 0 -and $command -eq 'tun') {
+        $candidates['on'] = 'Enable TUN'
+        $candidates['off'] = 'Disable TUN'
+        $candidates['status'] = 'Inspect TUN state'
+        $candidates['helper'] = 'Manage the TUN privilege helper'
+    } elseif ($operands.Count -eq 0 -and $command -eq 'tun helper') {
+        $candidates['install'] = 'Install or replace the helper'
+        $candidates['uninstall'] = 'Remove the helper grant'
+        $candidates['status'] = 'Inspect helper state'
     } elseif ($operands.Count -eq 0 -and $command -eq 'mode') {
         $candidates['rule'] = 'Use routing rules'
         $candidates['global'] = 'Use the global outbound'

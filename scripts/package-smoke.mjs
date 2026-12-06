@@ -115,6 +115,7 @@ function assertPackedFiles(files) {
     "README.md",
     "CHANGELOG.md",
     "docs/usage.md",
+    "docs/autostart.md",
     "docs/backend.md",
     "docs/frontend.md",
     "docs/completions/sash.ps1",

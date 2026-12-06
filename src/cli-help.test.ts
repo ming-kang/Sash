@@ -51,6 +51,26 @@ it("documents every command without starting Sash or initializing application st
     assert.ok(!output.includes("[sash]"));
   }
   assert.match(outputs.get("status") ?? "", /--verbose/);
+  for (const command of [
+    "auto",
+    "status",
+    "doctor",
+    "profile list",
+    "profile use",
+    "profile add",
+    "profile update",
+    "profile rename",
+    "profile remove",
+    "proxy",
+    "tun",
+    "mode",
+    "logs",
+    "update",
+    "upgrade",
+    "web",
+  ]) {
+    assert.match(outputs.get(command) ?? "", /--json/, command);
+  }
   assert.match(outputs.get("restart") ?? "", /Reload Core when possible/);
   assert.match(outputs.get("restart") ?? "", /TUN Mode/);
   assert.match(outputs.get("profile") ?? "", /Changes to the selected profile are applied/);

@@ -1,19 +1,22 @@
 import { once } from "node:events";
-import { cliOutputSignal } from "../cli-output.js";
+import { cliOutputSignal, commandOutput } from "../cli-output.js";
 import { withErrorPresentation } from "../error-utils.js";
 import { log } from "../log.js";
 import { followLogFile, readLogTail } from "../log-follow.js";
 import { sashLayout } from "../paths.js";
 
-export async function runLogs(
-  opts: {
-    lines?: number;
-    follow?: boolean;
-    errors?: boolean;
-    daemon?: boolean;
-    startup?: boolean;
-  } = {},
-): Promise<void> {
+export interface LogsOptions {
+  lines?: number;
+  follow?: boolean;
+  errors?: boolean;
+  daemon?: boolean;
+  startup?: boolean;
+  json?: boolean;
+}
+
+type LogSource = "core" | "core-errors" | "daemon" | "daemon-errors" | "startup";
+
+function validateLogOptions(opts: LogsOptions): void {
   if (opts.startup && (opts.daemon || opts.errors)) {
     throw withErrorPresentation(
       new Error("--startup cannot be combined with --daemon or --errors"),
@@ -23,17 +26,43 @@ export async function runLogs(
       },
     );
   }
-  const layout = sashLayout();
-  let file: string;
-  if (opts.startup) {
-    file = layout.sashLogFile;
-  } else if (opts.daemon) {
-    file = opts.errors ? layout.daemonErrLogFile : layout.daemonLogFile;
-  } else {
-    file = opts.errors ? layout.coreErrLogFile : layout.coreLogFile;
+}
+
+function logTarget(
+  layout: ReturnType<typeof sashLayout>,
+  opts: LogsOptions,
+): { file: string; source: LogSource } {
+  if (opts.startup) return { file: layout.sashLogFile, source: "startup" };
+  if (opts.daemon) {
+    return opts.errors
+      ? { file: layout.daemonErrLogFile, source: "daemon-errors" }
+      : { file: layout.daemonLogFile, source: "daemon" };
+  }
+  return opts.errors
+    ? { file: layout.coreErrLogFile, source: "core-errors" }
+    : { file: layout.coreLogFile, source: "core" };
+}
+
+export async function runLogs(opts: LogsOptions = {}): Promise<void> {
+  if (opts.json) {
+    await commandOutput(
+      true,
+      () => {
+        validateLogOptions(opts);
+        if (opts.follow) throw new Error("--json cannot be combined with --follow");
+        const { file, source } = logTarget(sashLayout(), opts);
+        const { lines } = readLogTail(file, opts.lines ?? 50);
+        return { source, file, lines };
+      },
+      () => {},
+    );
+    return;
   }
 
-  const { text, cursor } = readLogTail(file, opts.lines ?? 50);
+  validateLogOptions(opts);
+  const layout = sashLayout();
+  const { file } = logTarget(layout, opts);
+  const { lines, cursor } = readLogTail(file, opts.lines ?? 50);
   if (cursor.identity === null) {
     const source = opts.startup ? "login startup" : opts.daemon ? "Sash" : "Core";
     log.info(
@@ -44,7 +73,7 @@ export async function runLogs(
     log.table([["Path", file]]);
     if (!opts.follow) return;
   } else {
-    if (text) process.stdout.write(`${text}\n`);
+    if (lines.length > 0) process.stdout.write(`${lines.join("\n")}\n`);
   }
 
   if (!opts.follow) return;

@@ -4,7 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { request } from "undici";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { evaluateDaemon, stopDaemonFromCli } from "../daemon-lifecycle.js";
 import { ensureDaemonSession, type HealthyDaemonSession } from "../daemon-session.js";
 import { directDispatcherForLoopback } from "../http.js";
@@ -68,6 +68,56 @@ test("management startup errors propagate without opening a browser", async () =
   };
   await assert.rejects(runWeb({}, f.deps), /unverified owner/);
   assert.deepEqual(f.events, []);
+});
+
+test("--json emits the dashboard URL without opening a browser or printing human logs", async () => {
+  const f = fixture();
+  let output = "";
+  const write = vi
+    .spyOn(process.stdout, "write")
+    .mockImplementation((chunk: string | Uint8Array) => {
+      output += String(chunk);
+      return true;
+    });
+  try {
+    await runWeb({ json: true }, f.deps);
+    assert.deepEqual(JSON.parse(output), { url: DASHBOARD });
+    assert.deepEqual(f.events, ["management"]);
+    assert.deepEqual(f.logs, []);
+
+    output = "";
+    await runWeb({ noOpen: true, json: true }, f.deps);
+    assert.deepEqual(JSON.parse(output), { url: DASHBOARD });
+    assert.deepEqual(f.events, ["management", "management"]);
+    assert.deepEqual(f.logs, []);
+  } finally {
+    write.mockRestore();
+  }
+});
+
+test("--json reports management startup errors as structured JSON", async () => {
+  const f = fixture();
+  f.deps.ensureDaemonSession = async () => {
+    throw new Error("unverified owner");
+  };
+  const previousExitCode = process.exitCode;
+  let output = "";
+  const write = vi
+    .spyOn(process.stdout, "write")
+    .mockImplementation((chunk: string | Uint8Array) => {
+      output += String(chunk);
+      return true;
+    });
+  try {
+    await runWeb({ json: true }, f.deps);
+    assert.equal(process.exitCode, 1);
+    assert.deepEqual(JSON.parse(output), { error: "unverified owner" });
+    assert.deepEqual(f.events, []);
+    assert.deepEqual(f.logs, []);
+  } finally {
+    process.exitCode = previousExitCode;
+    write.mockRestore();
+  }
 });
 
 test("opens a dashboard a fresh daemon serves and lets control", {

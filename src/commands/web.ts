@@ -1,4 +1,5 @@
 import { tryOpenInBrowser } from "../browser.js";
+import { commandOutput } from "../cli-output.js";
 import { ensureDaemonSession } from "../daemon-session.js";
 import { log } from "../log.js";
 import { runtimeContext } from "./shared.js";
@@ -14,16 +15,23 @@ export interface WebCommandDeps {
 }
 
 export async function runWeb(
-  opts: { noOpen?: boolean } = {},
+  opts: { noOpen?: boolean; json?: boolean } = {},
   deps: WebCommandDeps = {},
 ): Promise<void> {
-  const ctx = (deps.runtimeContext ?? runtimeContext)();
-  const owner = await (deps.ensureDaemonSession ?? ensureDaemonSession)(ctx);
-  const url = dashboardUrl(owner.daemon.port);
   const logger = deps.log ?? log;
-  if (!opts.noOpen) {
-    (deps.openInBrowser ?? tryOpenInBrowser)(url);
-    logger.info("Opening WebUI");
-  }
-  logger.ok(url);
+  await commandOutput(
+    opts.json,
+    async () => {
+      const ctx = (deps.runtimeContext ?? runtimeContext)();
+      const owner = await (deps.ensureDaemonSession ?? ensureDaemonSession)(ctx);
+      return { url: dashboardUrl(owner.daemon.port) };
+    },
+    ({ url }) => {
+      if (!opts.noOpen) {
+        (deps.openInBrowser ?? tryOpenInBrowser)(url);
+        logger.info("Opening WebUI");
+      }
+      logger.ok(url);
+    },
+  );
 }

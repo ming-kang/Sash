@@ -7,6 +7,7 @@ import { Argument, Command, CommanderError, InvalidArgumentError } from "command
 import { withCliErrors } from "./cli-errors.js";
 import { cliOutputSignal, handleCliOutputError } from "./cli-output.js";
 import type { AutoMode } from "./commands/auto.js";
+import type { LogsOptions } from "./commands/logs.js";
 import type { ProxyAction } from "./commands/proxy.js";
 import type { TunAction, TunHelperAction } from "./commands/tun.js";
 import type { RoutingMode } from "./contracts.js";
@@ -265,23 +266,9 @@ program
   .option("--errors", "Show error logs")
   .option("--daemon", "Show Sash logs")
   .option("--startup", "Show login startup logs")
+  .option("--json", "Output JSON")
   .action(
-    withCliErrors(
-      async (opts: {
-        lines?: number;
-        follow?: boolean;
-        errors?: boolean;
-        daemon?: boolean;
-        startup?: boolean;
-      }) =>
-        (await import("./commands/logs.js")).runLogs({
-          lines: opts.lines ?? 50,
-          follow: opts.follow,
-          errors: opts.errors,
-          daemon: opts.daemon,
-          startup: opts.startup,
-        }),
-    ),
+    withCliErrors(async (opts: LogsOptions) => (await import("./commands/logs.js")).runLogs(opts)),
   );
 
 program
@@ -318,9 +305,10 @@ program
   .command("web")
   .description("Open the WebUI.")
   .option("--no-open", "Print the URL without opening a browser")
+  .option("--json", "Output JSON")
   .action(
-    lazyCommand(async (opts: { open: boolean }) =>
-      (await import("./commands/web.js")).runWeb({ noOpen: !opts.open }),
+    lazyCommand(async (opts: { open: boolean; json?: boolean }) =>
+      (await import("./commands/web.js")).runWeb({ noOpen: !opts.open, json: opts.json }),
     ),
   );
 
@@ -361,12 +349,12 @@ const helpDetails: Record<string, string> = {
     "Enabling requires a healthy running Core.\nTurning it off restores the previous system proxy settings.",
   mode: "The mode applies to the current Core session.\nApplying the saved configuration may reset it.",
   auto: "Available on Windows (global npm installation), macOS (LaunchAgent),\nand Linux (XDG autostart entry).\nSash may start to save a change. Core is not started by this command.",
-  logs: "Examples:\n  sash logs -f\n  sash logs --errors\n  sash logs --daemon --errors\n  sash logs --startup\n\n--startup cannot be combined with --daemon or --errors.\nSet SASH_DEBUG=1 to include stack traces for CLI errors.",
+  logs: "Examples:\n  sash logs -f\n  sash logs --errors\n  sash logs --daemon --errors\n  sash logs --startup\n\n--startup cannot be combined with --daemon or --errors.\n--json emits one snapshot and cannot be combined with --follow.\nSet SASH_DEBUG=1 to include stack traces for CLI errors.",
   update:
     "Examples:\n  sash update\n  sash update --check\n  sash update v1.19.31\n  sash update --cancel\n\nReplacing a running Core briefly interrupts proxy connections.\nCtrl+C requests download cancellation. An interrupted command exits 130.",
   upgrade:
     "Examples:\n  sash upgrade\n  sash upgrade --check\n  sash upgrade 0.3.4\n\nA running Sash is restarted after installation unless --no-restart is set.\nThe previous Core running state is restored after the restart.",
-  web: "Start Sash if needed. Leave Core unchanged.",
+  web: "Start Sash if needed. Leave Core unchanged.\n--json prints the dashboard URL without opening a browser.",
 };
 program.addHelpCommand("help [command]", "Show help for a command");
 profile.addHelpCommand("help [command]", "Show help for a command");

@@ -31,6 +31,33 @@ describe("sash auto", () => {
     assert.deepEqual(JSON.parse(output), { state: "off", canEnable: true, reason: null });
     assert.deepEqual(logs, []);
   });
+  it("reports an unknown observation as JSON with exit code 2", async () => {
+    const previousExitCode = process.exitCode;
+    let output = "";
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+      output += String(chunk);
+      return true;
+    });
+    try {
+      await runAuto(
+        "status",
+        {
+          inspect: async () => ({ state: "unknown", canEnable: false, reason: "no platform" }),
+          set: async () => ({ state: "unknown", canEnable: false, reason: "no platform" }),
+        },
+        { json: true },
+      );
+      assert.equal(process.exitCode, 2);
+      assert.deepEqual(JSON.parse(output), {
+        state: "unknown",
+        canEnable: false,
+        reason: "no platform",
+      });
+    } finally {
+      process.exitCode = previousExitCode;
+    }
+  });
+
   it("does not inspect state before explicit off and keeps status read-only", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const writes: boolean[] = [];
