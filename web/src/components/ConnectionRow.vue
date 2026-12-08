@@ -2,7 +2,7 @@
   <article class="connection-row hover-reveal-parent">
     <div class="connection-main">
       <div class="connection-host mono" v-tooltip="target">
-        <MiddleTruncate :text="host" /><span v-if="port" class="connection-port">:{{ port }}</span>
+        <MiddleTruncate :text="host" :tooltip="false" /><span v-if="port" class="connection-port">:{{ port }}</span>
       </div>
       <div class="connection-meta">
         <span class="connection-tag tag-network">{{ connection.metadata.network.toUpperCase() }}</span>

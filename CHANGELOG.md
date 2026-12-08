@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `sash logs --json` emits a structured snapshot with the selected source, file path and log lines; `sash web --json` emits the dashboard URL without opening a browser.
 
+### Changed
+
+- Reduced package footprint and startup latency across the CLI, daemon, profile worker, and web dashboard: CLI commands load lazily from minified bundles, daemon routing runs directly on `node:http` with compressed and ETag-validated static asset caching, Core and daemon startup probes ramp faster without blocking retries, and the dashboard subsets its brand font, lazy-loads inactive locales and drag-sorting, and reduces render overhead on large rule, proxy, connection, and log views.
+
 ### Fixed
 
 - PowerShell completion now includes TUN commands and the `logs`/`web` JSON flags.

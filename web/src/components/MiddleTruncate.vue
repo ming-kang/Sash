@@ -1,5 +1,5 @@
 <template>
-  <span class="mid-trunc" v-tooltip="text">
+  <span class="mid-trunc" v-tooltip="tooltip ? text : ''">
     <span class="mid-head">{{ head }}</span>
     <span class="mid-tail">{{ tail }}</span>
   </span>
@@ -9,7 +9,10 @@
 import { computed } from "vue";
 
 /** Mid-truncates (`very-lo…ample.com`) so the distinguishing tail stays visible where end-ellipsis would hide it. */
-const props = withDefaults(defineProps<{ text: string; tail?: number }>(), { tail: 12 });
+const props = withDefaults(defineProps<{ text: string; tail?: number; tooltip?: boolean }>(), {
+  tail: 12,
+  tooltip: true,
+});
 
 const head = computed(() => {
   const text = props.text;

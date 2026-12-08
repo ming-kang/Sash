@@ -1,6 +1,5 @@
-/* LXGW WenKai Lite is split into unicode-range chunks at build time
-   (see the font-split plugin in vite.config.ts); only the glyph slices a
-   page actually renders are downloaded. */
+/* LXGW WenKai Lite is subset to the brand glyphs at build time
+   (see the font-split plugin in vite.config.ts). */
 @import "../assets/fonts/lxgw/result.css";
 
 :root {
@@ -213,7 +212,6 @@ body {
   font-weight: 400;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
 }
 
 ::selection {

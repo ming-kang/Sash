@@ -24,9 +24,10 @@ const SHOW_DELAY = 400;
 const GROUP_WINDOW = 600;
 const EDGE = 8;
 const state: TooltipState = { node: null, owner: null, timer: 0, lastHide: 0 };
+let boundDocument: Document | null = null;
 
 function tipNode(): HTMLElement {
-  if (!state.node) {
+  if (!state.node?.isConnected) {
     state.node = document.createElement("div");
     state.node.className = "sash-tooltip";
     state.node.setAttribute("role", "tooltip");
@@ -92,9 +93,57 @@ function syncLabel(el: Decorated, trigger: Trigger): void {
   trigger.ownsLabel = Boolean(label);
 }
 
-function sync(el: Decorated, trigger: Trigger, value: unknown): void {
+function closestTrigger(node: EventTarget | null): Decorated | null {
+  let current = node instanceof HTMLElement ? node : null;
+  while (current) {
+    if ((current as Decorated).__sashTip?.text) return current as Decorated;
+    current = current.parentElement;
+  }
+  return null;
+}
+
+function bindDocumentListeners(): void {
+  if (typeof document === "undefined" || boundDocument === document) return;
+  boundDocument = document;
+  const onEnter = (event: Event): void => {
+    const target = event.target as Decorated | null;
+    if (target?.__sashTip?.text) {
+      schedule(target);
+    }
+  };
+  const onFocusIn = (event: Event): void => {
+    const target = closestTrigger(event.target);
+    if (target) schedule(target);
+  };
+  const onLeave = (event: Event): void => {
+    const target = event.target as HTMLElement | null;
+    if (!target || target !== state.owner) return;
+    hide(target);
+    const parent = closestTrigger(target.parentElement);
+    const related = (event as PointerEvent).relatedTarget as Node | null;
+    if (parent && related && parent.contains(related)) schedule(parent);
+  };
+  const onFocusOut = (event: FocusEvent): void => {
+    const owner = state.owner;
+    if (!owner) return;
+    const related = event.relatedTarget as Node | null;
+    if (related && owner.contains(related)) return;
+    hide(owner);
+  };
+  const onPointerDown = (): void => {
+    if (state.owner) hide(state.owner);
+  };
+  document.addEventListener("pointerenter", onEnter, true);
+  document.addEventListener("pointerleave", onLeave, true);
+  document.addEventListener("focusin", onFocusIn, true);
+  document.addEventListener("focusout", onFocusOut, true);
+  document.addEventListener("pointerdown", onPointerDown, true);
+}
+
+function sync(el: Decorated, trigger: Trigger, value: unknown, initial: boolean): void {
   const text = textOf(value);
   const changed = text !== trigger.text;
+  if (!initial && !changed) return;
   trigger.text = text;
   el.classList.toggle("has-tooltip", Boolean(text));
   syncLabel(el, trigger);
@@ -104,21 +153,13 @@ function sync(el: Decorated, trigger: Trigger, value: unknown): void {
 
 export const vTooltip: Directive<Decorated, string> = {
   mounted(el, binding) {
+    bindDocumentListeners();
     const trigger: Trigger = { text: "", ownsLabel: false };
     el.__sashTip = trigger;
-    sync(el, trigger, binding.value);
-    const open = () => {
-      if (trigger.text) schedule(el);
-    };
-    const close = () => hide(el);
-    el.addEventListener("pointerenter", open);
-    el.addEventListener("focusin", open);
-    el.addEventListener("pointerleave", close);
-    el.addEventListener("pointerdown", close);
-    el.addEventListener("focusout", close);
+    sync(el, trigger, binding.value, true);
   },
   updated(el, binding) {
-    if (el.__sashTip) sync(el, el.__sashTip, binding.value);
+    if (el.__sashTip) sync(el, el.__sashTip, binding.value, false);
   },
   unmounted(el) {
     hide(el);

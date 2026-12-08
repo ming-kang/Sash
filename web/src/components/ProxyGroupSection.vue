@@ -52,8 +52,8 @@
     </div>
     <div v-if="!collapsed" class="pgroup-grid">
       <div
-        v-for="batch in visibleMemberBatches"
-        :key="batch[0]?.name"
+        v-for="(batch, batchIndex) in visibleMemberBatches"
+        :key="batchIndex"
         class="node-batch"
         :style="{ '--batch-size': batch.length }"
       >
@@ -148,38 +148,56 @@ const hasDelays = computed(() =>
 );
 
 const visibleMembers = computed(() => {
-  const members = props.members.map((name) => {
-    const proxy = store.proxies[name];
+  const proxies = store.proxies;
+  const currentName = current.value;
+  const testingSet = props.testingNodes;
+  const pendingName = props.pending;
+  const hideTimedOut = props.hideTimeout;
+  const members = [];
+  for (const name of props.members) {
+    const proxy = proxies[name];
     const isGroup = isProxyGroup(proxy);
-    const chain = isGroup ? proxyChain(name) : [name];
-    const routed = chain.length > 1 ? (chain.at(-1) ?? "") : "";
+    const chain = isGroup ? proxyChain(name) : null;
+    const routed = chain && chain.length > 1 ? (chain.at(-1) ?? "") : "";
     const delay = resolvedProxyDelay(name);
+    if (hideTimedOut && delay === 0) continue;
     const { region, label } = splitRegionFlag(name);
-    const via = splitRegionFlag(routed);
-    const status = delay === undefined ? t("common.untested")
-      : delay === "failed" ? t("common.failed")
-      : delay <= 0 ? t("common.timeout") : `${delay} ms`;
-    return {
+    const via = routed ? splitRegionFlag(routed) : { region: "", label: "" };
+    const status =
+      delay === undefined
+        ? t("common.untested")
+        : delay === "failed"
+          ? t("common.failed")
+          : delay <= 0
+            ? t("common.timeout")
+            : `${delay} ms`;
+    members.push({
       name,
       region,
       label,
-      title: chain.join(" → "),
-      selected: current.value === name,
+      title: chain ? chain.join(" → ") : name,
+      selected: currentName === name,
       type: proxy?.type ?? "",
       udp: !isGroup && (proxy?.udp ?? false),
       via: via.label,
       viaRegion: via.region,
-      pending: props.pending === name,
-      testing: chain.some((node) => props.testingNodes?.has(node)),
+      pending: pendingName === name,
+      testing: chain
+        ? Boolean(testingSet && chain.some((node) => testingSet.has(node)))
+        : Boolean(testingSet?.has(name)),
       timeout: delay === 0,
       rank: typeof delay === "number" && delay > 0 ? delay : Number.POSITIVE_INFINITY,
-      cls: typeof delay === "number" ? `delay-${delayLevel(delay)}`
-        : delay === "failed" ? "delay-bad" : "delay-none",
+      cls:
+        typeof delay === "number"
+          ? `delay-${delayLevel(delay)}`
+          : delay === "failed"
+            ? "delay-bad"
+            : "delay-none",
       ms: typeof delay === "number" && delay > 0 ? delay : undefined,
       text: delay === undefined ? "—" : status,
       status,
-    };
-  }).filter((member) => !props.hideTimeout || !member.timeout);
+    });
+  }
   // Stable sorting leaves equal, failed and untested entries in source order.
   return sortByLatency.value ? members.sort((a, b) => a.rank - b.rank) : members;
 });

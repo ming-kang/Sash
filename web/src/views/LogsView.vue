@@ -23,8 +23,8 @@
       <button
         type="button"
         class="btn btn-sm btn-secondary log-clear"
-        :disabled="store.logs.length === 0"
-        @click="clearLogs"
+        :disabled="activeLogs.length === 0 && store.logs.length === 0"
+        @click="handleClearLogs"
       >
         {{ t('common.clear') }}
       </button>
@@ -57,9 +57,22 @@
       >
         {{ !isCoreRunning ? t('logs.coreStopped') : store.logs.length === 0 ? t('logs.listening') : t('logs.empty') }}
       </div>
-      <div v-for="log in filteredLogs" :key="log.id" class="log-line" :class="`log-${log.type.toLowerCase()}`">
+      <div
+        v-for="log in filteredLogs"
+        :key="log.id"
+        v-memo="[log.id]"
+        class="log-line"
+        :class="`log-${log.type.toLowerCase()}`"
+      >
         <span v-if="log.time" class="log-time mono">{{ log.time }}</span>
-        <Icon :name="levelIcon(log.type)" :size="13" class="log-icon" />
+        <component
+          :is="levelIconComponent(log.type)"
+          size="13px"
+          color="currentColor"
+          class-name="sash-icon log-icon"
+          aria-hidden="true"
+          focusable="false"
+        />
         <span class="log-payload">{{ log.payload }}</span>
       </div>
     </div>
@@ -67,36 +80,48 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { type Component, computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import Icon from "../components/Icon.vue";
+import { iconComponents } from "../components/icons.js";
 import PageHeader from "../components/PageHeader.vue";
+import { useDebouncedString } from "../composables/useDebouncedRef.js";
 import { t } from "../i18n/index.js";
-import { clearLogs, isCoreRunning, store } from "../stores/index.js";
+import { clearLogs, isCoreRunning, type StoredLogMessage, store } from "../stores/index.js";
 
 const levels = ["all", "info", "warning", "error", "debug"];
 const selectedLevel = ref("all");
 const searchQuery = ref("");
+const debouncedSearch = useDebouncedString(searchQuery, 100);
 const paused = ref(false);
+const pausedSnapshot = shallowRef<StoredLogMessage[]>([]);
 const paneRef = ref<HTMLElement | null>(null);
 const stickToBottom = ref(true);
 let scrollFrame: number | null = null;
 let disposed = false;
 
+const activeLogs = computed(() => (paused.value ? pausedSnapshot.value : store.logs));
+
 const filteredLogs = computed(() => {
-  const query = searchQuery.value.trim().toLowerCase();
-  return store.logs.filter((log) => {
-    const levelMatches =
-      selectedLevel.value === "all" || log.type.toLowerCase() === selectedLevel.value;
+  const query = debouncedSearch.value.trim().toLowerCase();
+  const level = selectedLevel.value;
+  if (level === "all" && !query) return activeLogs.value;
+  return activeLogs.value.filter((log) => {
+    const levelMatches = level === "all" || log.type.toLowerCase() === level;
     return levelMatches && (!query || log.payload.toLowerCase().includes(query));
   });
 });
 
-function levelIcon(type: string): string {
+function levelIconComponent(type: string): Component {
   const level = type.toLowerCase();
-  if (level === "error") return "alert";
-  if (level === "warning") return "warning";
-  if (level === "debug") return "terminal";
-  return "check-circle";
+  if (level === "error") return iconComponents.alert;
+  if (level === "warning") return iconComponents.warning;
+  if (level === "debug") return iconComponents.terminal;
+  return iconComponents["check-circle"];
+}
+
+function handleClearLogs(): void {
+  pausedSnapshot.value = [];
+  clearLogs();
 }
 
 function onScroll(): void {
@@ -117,6 +142,11 @@ async function scrollToBottom(): Promise<void> {
 }
 
 function togglePaused(): void {
+  if (!paused.value) {
+    pausedSnapshot.value = [...store.logs];
+  } else {
+    pausedSnapshot.value = [];
+  }
   paused.value = !paused.value;
   if (!paused.value) void scrollToBottom();
 }

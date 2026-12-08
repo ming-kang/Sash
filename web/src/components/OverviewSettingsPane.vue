@@ -161,7 +161,7 @@ function switchTheme(next: Theme): void {
 
 function switchLocale(next: Locale): void {
   if (next === locale.value) return;
-  setLocale(next);
+  void setLocale(next);
 }
 </script>
 

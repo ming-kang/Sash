@@ -1,4 +1,4 @@
-import { toRaw } from "vue";
+import { markRaw, toRaw } from "vue";
 import { isPlainObject } from "../../../src/json-shape.js";
 import { api } from "../api/index.js";
 import { t } from "../i18n/index.js";
@@ -19,7 +19,56 @@ import {
   visibleCoreResources,
 } from "./state.js";
 
-let adoptedProxies: { value: Record<string, ProxyItem>; text: string } | null = null;
+let adoptedProxies: Record<string, ProxyItem> | null = null;
+
+function stringArraysEqual(
+  a: readonly string[] | undefined,
+  b: readonly string[] | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function historyEqual(
+  a: ProxyItem["history"] | undefined,
+  b: ProxyItem["history"] | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i]?.time !== b[i]?.time || a[i]?.delay !== b[i]?.delay) return false;
+  }
+  return true;
+}
+
+function proxiesEqual(a: Record<string, ProxyItem>, b: Record<string, ProxyItem>): boolean {
+  if (a === b) return true;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.hasOwn(b, key)) return false;
+    const left = a[key];
+    const right = b[key];
+    if (!left || !right) {
+      if (left !== right) return false;
+      continue;
+    }
+    if (
+      left.name !== right.name ||
+      left.type !== right.type ||
+      left.now !== right.now ||
+      left.udp !== right.udp ||
+      !stringArraysEqual(left.all, right.all) ||
+      !historyEqual(left.history, right.history)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 const GROUP_TYPES = new Set(["Selector", "URLTest", "Fallback", "LoadBalance", "Relay"]);
 
@@ -85,13 +134,12 @@ export function setProxies(proxies: Record<string, ProxyItem>): void {
     )
   )
     throw new Error(t("errors.coreProxies"));
-  const text = JSON.stringify(proxies);
-  // $state reads hand back reactive proxies; compare against the stored raw
-  // object so an identical resubmission still short-circuits.
-  if (adoptedProxies?.value === toRaw(store.proxies) && adoptedProxies.text === text) return;
+  const currentRaw = toRaw(store.proxies);
+  if (adoptedProxies === currentRaw && proxiesEqual(currentRaw, proxies)) return;
   const groups = Object.keys(proxies).filter((name) => isProxyGroup(proxies[name]));
-  store.proxies = proxies;
-  adoptedProxies = { value: proxies, text };
+  const raw = markRaw(proxies);
+  store.proxies = raw;
+  adoptedProxies = raw;
   store.proxyGroups = groups;
   if (!store.activeGroup || !groups.includes(store.activeGroup)) {
     store.activeGroup =
@@ -149,7 +197,7 @@ export function refreshConnections(): Promise<void> {
       )
     )
       throw new Error(t("errors.coreTraffic"));
-    store.connections = connections;
+    store.connections = markRaw(connections);
     store.connectionsUploadTotal = result.uploadTotal;
     store.connectionsDownloadTotal = result.downloadTotal;
   });
@@ -171,7 +219,7 @@ export function refreshRules(): Promise<void> {
       )
     )
       throw new Error(t("errors.coreRules"));
-    store.rules = result.rules;
+    store.rules = markRaw(result.rules);
   });
 }
 
@@ -194,12 +242,12 @@ export async function refreshVisibleCoreResources(cycle = 0, force = false): Pro
 export async function closeConnection(id: string): Promise<void> {
   if (!isCoreHealthy(store.status)) throw new Error(t("errors.coreUnavailable"));
   await api.closeConnection(id);
-  store.connections = store.connections.filter((connection) => connection.id !== id);
+  store.connections = markRaw(store.connections.filter((connection) => connection.id !== id));
 }
 export async function closeAllConnections(): Promise<void> {
   if (!isCoreHealthy(store.status)) throw new Error(t("errors.coreUnavailable"));
   await api.closeAllConnections();
-  store.connections = [];
+  store.connections = markRaw([]);
 }
 
 export async function setOutboundMode(mode: RoutingMode): Promise<void> {
@@ -224,7 +272,9 @@ export async function selectGroupProxy(groupName: string, proxyName: string): Pr
   try {
     await api.selectProxy(groupName, proxyName);
     const group = store.proxies[groupName];
-    if (group) store.proxies = { ...store.proxies, [groupName]: { ...group, now: proxyName } };
+    if (group) {
+      store.proxies = markRaw({ ...store.proxies, [groupName]: { ...group, now: proxyName } });
+    }
   } finally {
     const selections = { ...store.operations.proxySelections };
     delete selections[groupName];

@@ -57,19 +57,30 @@ export function formatDate(epochSec: number): string {
 }
 
 const LEADING_FLAG = /^\s*([\u{1F1E6}-\u{1F1FF}]{2})\s*/u;
+const REGION_FLAG_CACHE_MAX = 1024;
+const regionFlagCache = new Map<string, { region: string; label: string }>();
 
 /**
  * Splits a leading flag emoji into its region code. Windows Chromium has no flag glyphs and
  * draws bare letters, so cards render the code themselves for the same look in every engine.
  */
 export function splitRegionFlag(name: string): { region: string; label: string } {
+  const cached = regionFlagCache.get(name);
+  if (cached) return cached;
   const match = LEADING_FLAG.exec(name);
   const label = match ? name.slice(match[0].length) : "";
-  if (!match?.[1] || !label) return { region: "", label: name };
-  const region = Array.from(match[1], (symbol) =>
-    String.fromCharCode((symbol.codePointAt(0) ?? 0x1f1e6) - 0x1f1e6 + 65),
-  ).join("");
-  return { region, label };
+  const parsed =
+    !match?.[1] || !label
+      ? { region: "", label: name }
+      : {
+          region: Array.from(match[1], (symbol) =>
+            String.fromCharCode((symbol.codePointAt(0) ?? 0x1f1e6) - 0x1f1e6 + 65),
+          ).join(""),
+          label,
+        };
+  if (regionFlagCache.size >= REGION_FLAG_CACHE_MAX) regionFlagCache.clear();
+  regionFlagCache.set(name, parsed);
+  return parsed;
 }
 
 export function delayLevel(delay: number): "good" | "mid" | "bad" {

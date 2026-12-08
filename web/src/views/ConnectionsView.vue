@@ -60,7 +60,7 @@
       <ConnectionRow
         v-for="connection in pagedConnections"
         :key="connection.id"
-        v-memo="[connection.upload, connection.download, JSON.stringify(connection.metadata), connection.chains.join('\0'), connection.rule, connection.rulePayload, formatAgo(connection.start), locale]"
+        v-memo="[connection.upload, connection.download, connection.metadata.host, connection.metadata.destinationIP, connection.metadata.destinationPort, connection.metadata.network, connection.metadata.processPath, connection.rule, connection.rulePayload, connection.chains.length, formatAgo(connection.start), locale]"
         :connection="connection"
         @close="closeOne"
       />
@@ -88,7 +88,7 @@
       <EmptyState
         v-else-if="filteredConnections.length === 0"
         icon="swap"
-        :title="searchQuery.trim() ? t('connections.emptyMatch') : t('connections.empty')"
+        :title="debouncedSearch.trim() ? t('connections.emptyMatch') : t('connections.empty')"
       />
     </div>
 
@@ -104,6 +104,7 @@ import EmptyState from "../components/EmptyState.vue";
 import Icon from "../components/Icon.vue";
 import PageHeader from "../components/PageHeader.vue";
 import PaginationFooter from "../components/PaginationFooter.vue";
+import { useDebouncedString } from "../composables/useDebouncedRef.js";
 import { locale, t } from "../i18n/index.js";
 import {
   closeAllConnections,
@@ -125,7 +126,20 @@ const sortOptions = [
   { key: "time", label: "connections.sortTime", short: "connections.sortTimeShort" },
 ] as const;
 
+const connectionSearchCache = new WeakMap<ConnectionItem, string>();
+
+function connectionSearchText(connection: ConnectionItem): string {
+  let text = connectionSearchCache.get(connection);
+  if (text === undefined) {
+    const m = connection.metadata;
+    text = `${m.host ?? ""}\0${m.destinationIP ?? ""}\0${m.sourceIP ?? ""}\0${m.processPath ?? ""}\0${m.network ?? ""}\0${connection.rule ?? ""}\0${connection.rulePayload ?? ""}\0${connection.chains.join("\0")}`.toLowerCase();
+    connectionSearchCache.set(connection, text);
+  }
+  return text;
+}
+
 const searchQuery = ref("");
+const debouncedSearch = useDebouncedString(searchQuery, 100);
 const currentPage = ref(1);
 const sortKey = ref<SortKey>("time");
 const sortDesc = ref(true);
@@ -152,39 +166,26 @@ const activeConnections = computed(() =>
   paused.value ? pausedSnapshot.value : store.connections,
 );
 
-function matchesConnection(connection: ConnectionItem, query: string): boolean {
-  const includes = (value: string | undefined): boolean =>
-    Boolean(value?.toLowerCase().includes(query));
-
-  return (
-    includes(connection.metadata.host) ||
-    includes(connection.metadata.destinationIP) ||
-    includes(connection.metadata.sourceIP) ||
-    includes(connection.metadata.processPath) ||
-    includes(connection.metadata.network) ||
-    includes(connection.rule) ||
-    includes(connection.rulePayload) ||
-    connection.chains.some((chain) => includes(chain))
-  );
-}
-
 const filteredConnections = computed(() => {
-  const query = searchQuery.value.trim().toLowerCase();
+  const query = debouncedSearch.value.trim().toLowerCase();
+  const source = activeConnections.value;
   const list = query
-    ? activeConnections.value.filter((connection) => matchesConnection(connection, query))
-    : [...activeConnections.value];
-  const keyOf = (connection: ConnectionItem): number | string => {
-    if (sortKey.value === "upload") return connection.upload;
-    if (sortKey.value === "download") return connection.download;
-    if (sortKey.value === "host") return hostOf(connection);
-    return connection.start;
-  };
+    ? source.filter((connection) => connectionSearchText(connection).includes(query))
+    : [...source];
+  const dir = sortDesc.value ? -1 : 1;
+  const key = sortKey.value;
+  if (key === "upload") {
+    return list.sort((a, b) => (a.upload - b.upload) * dir);
+  }
+  if (key === "download") {
+    return list.sort((a, b) => (a.download - b.download) * dir);
+  }
+  if (key === "time") {
+    return list.sort((a, b) => (a.start < b.start ? -dir : a.start > b.start ? dir : 0));
+  }
   return list
-    .map((connection) => ({ connection, key: keyOf(connection) }))
-    .sort((a, b) => {
-      const diff = a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
-      return sortDesc.value ? -diff : diff;
-    })
+    .map((connection) => ({ connection, key: hostOf(connection) }))
+    .sort((a, b) => (a.key < b.key ? -dir : a.key > b.key ? dir : 0))
     .map((entry) => entry.connection);
 });
 const totalPages = computed(() =>
@@ -198,7 +199,7 @@ const pagedConnections = computed(() =>
   filteredConnections.value.slice(pageStart.value, pageEnd.value),
 );
 
-watch(searchQuery, () => {
+watch(debouncedSearch, () => {
   currentPage.value = 1;
 });
 watch(

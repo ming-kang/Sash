@@ -67,6 +67,7 @@
 import { computed, ref, shallowRef } from "vue";
 import { useProxyGroupCollapse } from "../composables/proxy-group-collapse.js";
 import { useProxyLatency } from "../composables/proxy-latency.js";
+import { useDebouncedString } from "../composables/useDebouncedRef.js";
 import { t } from "../i18n/index.js";
 import {
   errorText,
@@ -82,7 +83,8 @@ import ProxyGroupSection from "./ProxyGroupSection.vue";
 
 const { testingGroups, testingNodes, testGroup, testSingle } = useProxyLatency();
 const filterQuery = ref("");
-const normalizedFilter = computed(() => filterQuery.value.trim().toLowerCase());
+const debouncedFilter = useDebouncedString(filterQuery, 100);
+const normalizedFilter = computed(() => debouncedFilter.value.trim().toLowerCase());
 const hideTimeoutGroups = shallowRef(new Set<string>());
 const pendingSelection = ref<{ group: string; name: string } | null>(null);
 

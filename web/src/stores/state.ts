@@ -1,5 +1,5 @@
 import { createPinia, defineStore, setActivePinia } from "pinia";
-import { computed } from "vue";
+import { computed, markRaw } from "vue";
 import type { TunHelperStatus } from "../../../src/contracts.js";
 import { currentRoute } from "../router.js";
 import type {
@@ -80,15 +80,15 @@ function initialState(): StoreState {
       historyUp: Array(HISTORY_LEN).fill(0),
       historyDown: Array(HISTORY_LEN).fill(0),
     },
-    proxies: {},
+    proxies: markRaw({}),
     proxyGroups: [],
     manualProxyDelays: {},
     runtimeGeneration: 0,
-    connections: [],
+    connections: markRaw([]),
     connectionsUploadTotal: 0,
     connectionsDownloadTotal: 0,
-    rules: [],
-    logs: [],
+    rules: markRaw([]),
+    logs: markRaw([]),
     profiles: [],
     profilesLoaded: false,
     activeProfileId: null,
@@ -182,12 +182,12 @@ export function setProfiles(response: ProfilesResponse): void {
 export function resetCoreState(): void {
   store.mode = "rule";
   store.tunHelper = undefined;
-  store.proxies = {};
+  store.proxies = markRaw({});
   store.proxyGroups = [];
-  store.connections = [];
+  store.connections = markRaw([]);
   store.connectionsUploadTotal = 0;
   store.connectionsDownloadTotal = 0;
-  store.rules = [];
+  store.rules = markRaw([]);
   store.traffic = {
     up: 0,
     down: 0,

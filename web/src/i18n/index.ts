@@ -1,7 +1,6 @@
 import { computed } from "vue";
 import { createI18n } from "vue-i18n";
-import { en } from "./en.js";
-import { zh } from "./zh.js";
+import { type Messages, zh } from "./zh.js";
 
 export type Locale = "zh" | "en";
 
@@ -17,13 +16,17 @@ function detectLocale(): Locale {
   return "zh";
 }
 
-export const i18n = createI18n({
+export const initialLocale: Locale = detectLocale();
+const loadedLocales = new Set<Locale>(["zh"]);
+let localeRequest = 0;
+
+export const i18n = createI18n<[Messages], Locale, false>({
   legacy: false,
-  locale: detectLocale(),
+  locale: "zh",
   fallbackLocale: "zh",
   missingWarn: false,
   fallbackWarn: false,
-  messages: { zh, en },
+  messages: { zh } as Record<Locale, Messages>,
 });
 
 export const locale = computed<Locale>({
@@ -33,7 +36,16 @@ export const locale = computed<Locale>({
   },
 });
 
-export function setLocale(next: Locale): void {
+async function ensureLocaleMessages(target: Locale): Promise<void> {
+  if (loadedLocales.has(target)) return;
+  if (target === "en") {
+    const { en } = await import("./en.js");
+    i18n.global.setLocaleMessage("en", en);
+    loadedLocales.add("en");
+  }
+}
+
+function applyLocale(next: Locale): void {
   locale.value = next;
   try {
     localStorage.setItem(STORAGE_KEY, next);
@@ -43,8 +55,19 @@ export function setLocale(next: Locale): void {
   }
 }
 
+export async function setLocale(next: Locale): Promise<void> {
+  const request = ++localeRequest;
+  if (loadedLocales.has(next)) {
+    applyLocale(next);
+    return;
+  }
+  await ensureLocaleMessages(next);
+  if (request !== localeRequest) return;
+  applyLocale(next);
+}
+
 if (hasDOM) {
-  document.documentElement.lang = locale.value === "zh" ? "zh-CN" : "en";
+  document.documentElement.lang = initialLocale === "zh" ? "zh-CN" : "en";
 }
 
 // Single-brace `{name}` interpolation is vue-i18n's default format, so the

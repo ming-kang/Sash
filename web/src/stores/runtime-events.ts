@@ -95,7 +95,7 @@ export function startRuntimeEvents(intervalMs = 2000): () => void {
         if (!active()) return;
         store.tunHelper = event.tun;
         store.connection = "connected";
-        void refreshResources();
+        if (!isHidden()) void refreshResources();
       }
       throw new Error("Daemon event stream closed");
     } catch (error) {
@@ -114,7 +114,7 @@ export function startRuntimeEvents(intervalMs = 2000): () => void {
   };
 
   const stopRouteWatch = watch(currentRoute, () => {
-    void refreshResources(true);
+    if (!isHidden()) void refreshResources(false);
   });
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("visibilitychange", onVisibilityChange);

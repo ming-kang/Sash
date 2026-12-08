@@ -17,8 +17,8 @@ const realNow = Date.now;
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
 const iso = (ms: number): string => new Date(ms).toISOString();
 
-beforeEach(() => {
-  setLocale("en");
+beforeEach(async () => {
+  await setLocale("en");
   Date.now = () => NOW;
 });
 afterEach(() => {
@@ -147,10 +147,10 @@ describe("splitRegionFlag", () => {
 });
 
 describe("formatCount", () => {
-  it("groups thousands in both locales", () => {
+  it("groups thousands in both locales", async () => {
     assert.equal(formatCount(999), "999");
     assert.equal(formatCount(1234), "1,234");
-    setLocale("zh");
+    await setLocale("zh");
     assert.equal(formatCount(10_000), "10,000");
   });
 });

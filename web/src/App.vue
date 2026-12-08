@@ -74,7 +74,7 @@ watch(currentRoute, () => {
   document.body.scrollTop = 0;
 });
 
-const scrollIdleTimers = new WeakMap<Element, number>();
+const scrollIdleTimers = new Map<HTMLElement, number>();
 
 function handleScrollCapture(event: Event): void {
   const target = event.target instanceof Document ? document.documentElement : event.target;
@@ -122,6 +122,11 @@ onUnmounted(() => {
   stopTraffic?.();
   stopLogs();
   window.removeEventListener("scroll", handleScrollCapture, { capture: true });
+  for (const [target, timer] of scrollIdleTimers) {
+    window.clearTimeout(timer);
+    target.classList.remove("is-scrolling");
+  }
+  scrollIdleTimers.clear();
 });
 </script>
 

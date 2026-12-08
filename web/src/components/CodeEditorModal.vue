@@ -48,11 +48,28 @@
 </template>
 
 <script setup lang="ts">
-import { StreamLanguage } from "@codemirror/language";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import {
+  bracketMatching,
+  defaultHighlightStyle,
+  indentOnInput,
+  StreamLanguage,
+  syntaxHighlighting,
+} from "@codemirror/language";
 import { yaml } from "@codemirror/legacy-modes/mode/yaml";
+import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { basicSetup, EditorView } from "codemirror";
+import {
+  drawSelection,
+  dropCursor,
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+} from "@codemirror/view";
 import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useDialogFocus } from "../composables/useDialogFocus.js";
 import { t } from "../i18n/index.js";
@@ -88,7 +105,19 @@ function createEditor(): void {
     state: EditorState.create({
       doc: props.content,
       extensions: [
-        basicSetup,
+        lineNumbers(),
+        highlightActiveLineGutter(),
+        highlightSpecialChars(),
+        history(),
+        drawSelection(),
+        dropCursor(),
+        EditorState.allowMultipleSelections.of(true),
+        indentOnInput(),
+        syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+        bracketMatching(),
+        highlightActiveLine(),
+        highlightSelectionMatches(),
+        keymap.of([...defaultKeymap, ...searchKeymap, ...historyKeymap]),
         StreamLanguage.define(yaml),
         EditorView.theme({}, { dark }),
         EditorView.lineWrapping,

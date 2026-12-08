@@ -7,6 +7,7 @@ import { defineConfig, type Plugin } from "vite";
 import { remixIconsPlugin } from "./remix-icons.js";
 
 const webRoot = path.dirname(fileURLToPath(import.meta.url));
+const BRAND_FONT_TEXT = "Sash";
 
 function fontSplitPlugin(): Plugin {
   const sourceFont = path.join(webRoot, "fonts", "LXGWWenKaiLite-Regular.woff2");
@@ -17,7 +18,7 @@ function fontSplitPlugin(): Plugin {
       const stamp = crypto
         .createHash("sha256")
         .update(fs.readFileSync(sourceFont))
-        .update("\0cn-font-split@7\0")
+        .update(`\0cn-font-split@7\0brand:${BRAND_FONT_TEXT}\0`)
         .digest("hex");
       const stampFile = path.join(outDir, ".stamp");
       const resultCss = path.join(outDir, "result.css");
@@ -39,10 +40,28 @@ function fontSplitPlugin(): Plugin {
       });
       fs.rmSync(outDir, { recursive: true, force: true });
       try {
+        const brandCodePoints = Array.from(
+          new Set(
+            [...BRAND_FONT_TEXT]
+              .map((char) => char.codePointAt(0))
+              .filter((cp): cp is number => cp !== undefined),
+          ),
+        );
         await fontSplit({
           input: sourceFont,
           outDir,
-          css: { fontFamily: "LXGW WenKai Lite", fontDisplay: "swap" },
+          subsets: [brandCodePoints],
+          languageAreas: false,
+          autoSubset: false,
+          subsetRemainChars: false,
+          testHtml: false,
+          reporter: false,
+          css: {
+            fontFamily: "LXGW WenKai Lite",
+            fontDisplay: "swap",
+            commentBase: false,
+            commentNameTable: false,
+          },
           silent: true,
         });
       } catch (error) {
@@ -159,6 +178,11 @@ export default defineConfig({
   plugins: [fontSplitPlugin(), remixIconsPlugin(), uiLicensesPlugin(), vue()],
   base: "./",
   root: webRoot,
+  define: {
+    __VUE_I18N_FULL_INSTALL__: false,
+    __VUE_I18N_LEGACY_API__: false,
+    __INTLIFY_PROD_DEVTOOLS__: false,
+  },
   build: {
     outDir: path.resolve(webRoot, "../dist/ui"),
     emptyOutDir: true,

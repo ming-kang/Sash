@@ -10,7 +10,7 @@
           :placeholder="t('rules.searchPlaceholder')"
         />
       </div>
-      <span class="badge badge-neutral">{{ t('common.rulesCount', { n: formatCount(filteredRules.length) }) }}</span>
+      <span class="badge badge-neutral">{{ t('common.rulesCount', { n: formatCount(matchedCount) }) }}</span>
     </PageHeader>
 
     <div class="table-wrap rule-list">
@@ -59,9 +59,9 @@
         <span class="sr-only">{{ t('common.loading') }}</span>
       </div>
       <EmptyState
-        v-else-if="filteredRules.length === 0"
+        v-else-if="matchedCount === 0"
         icon="list-filter"
-        :title="searchQuery.trim() ? t('rules.emptyMatch') : t('rules.empty')"
+        :title="debouncedSearch.trim() ? t('rules.emptyMatch') : t('rules.empty')"
       />
     </div>
 
@@ -72,15 +72,31 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import EmptyState from "../components/EmptyState.vue";
-import MiddleTruncate from "../components/MiddleTruncate.vue";
 import Icon from "../components/Icon.vue";
+import MiddleTruncate from "../components/MiddleTruncate.vue";
 import PageHeader from "../components/PageHeader.vue";
 import PaginationFooter from "../components/PaginationFooter.vue";
+import { useDebouncedString } from "../composables/useDebouncedRef.js";
 import { t } from "../i18n/index.js";
 import { isCoreRunning, store } from "../stores/index.js";
+import type { RuleItem } from "../types/index.js";
 import { formatCount } from "../utils/format.js";
 
 const PAGE_SIZE = 80;
+const searchKeyCache = new WeakMap<readonly RuleItem[], string[]>();
+
+function searchKeysFor(rules: readonly RuleItem[]): string[] {
+  let keys = searchKeyCache.get(rules);
+  if (!keys) {
+    keys = new Array<string>(rules.length);
+    for (let i = 0; i < rules.length; i++) {
+      const rule = rules[i]!;
+      keys[i] = `${rule.type ?? ""}\u0000${rule.payload ?? ""}\u0000${rule.proxy ?? ""}`.toLowerCase();
+    }
+    searchKeyCache.set(rules, keys);
+  }
+  return keys;
+}
 
 function targetBadge(proxy: string): string {
   if (proxy.startsWith("REJECT")) return "badge-danger";
@@ -89,28 +105,43 @@ function targetBadge(proxy: string): string {
 }
 
 const searchQuery = ref("");
+const debouncedSearch = useDebouncedString(searchQuery, 100);
 const currentPage = ref(1);
 
-const indexedRules = computed(() =>
-  store.rules.map((rule, originalIndex) => ({
-    rule,
-    originalIndex,
-    key: `${rule.type}\u0000${rule.payload}\u0000${rule.proxy}\u0000${originalIndex}`,
-    searchKey: `${rule.type ?? ""}\u0000${rule.payload ?? ""}\u0000${rule.proxy ?? ""}`.toLowerCase(),
-  })),
-);
-const filteredRules = computed(() => {
-  const query = searchQuery.value.trim().toLowerCase();
-  if (!query) return indexedRules.value;
-  return indexedRules.value.filter(({ searchKey }) => searchKey.includes(query));
-});
-const totalPages = computed(() => Math.max(1, Math.ceil(filteredRules.value.length / PAGE_SIZE)));
-const pagedRules = computed(() => {
-  const start = (currentPage.value - 1) * PAGE_SIZE;
-  return filteredRules.value.slice(start, start + PAGE_SIZE);
+const matchedIndices = computed<number[] | null>(() => {
+  const query = debouncedSearch.value.trim().toLowerCase();
+  if (!query) return null;
+  const keys = searchKeysFor(store.rules);
+  const matches: number[] = [];
+  for (let i = 0; i < keys.length; i++) {
+    if (keys[i]!.includes(query)) matches.push(i);
+  }
+  return matches;
 });
 
-watch(searchQuery, () => {
+const matchedCount = computed(() =>
+  matchedIndices.value ? matchedIndices.value.length : store.rules.length,
+);
+const totalPages = computed(() => Math.max(1, Math.ceil(matchedCount.value / PAGE_SIZE)));
+const pagedRules = computed(() => {
+  const rules = store.rules;
+  const start = (currentPage.value - 1) * PAGE_SIZE;
+  const end = Math.min(start + PAGE_SIZE, matchedCount.value);
+  const indices = matchedIndices.value;
+  const entries = [];
+  for (let i = start; i < end; i++) {
+    const originalIndex = indices ? indices[i]! : i;
+    const rule = rules[originalIndex]!;
+    entries.push({
+      rule,
+      originalIndex,
+      key: `${rule.type}\u0000${rule.payload}\u0000${rule.proxy}\u0000${originalIndex}`,
+    });
+  }
+  return entries;
+});
+
+watch(debouncedSearch, () => {
   currentPage.value = 1;
 });
 watch(

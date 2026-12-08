@@ -1,4 +1,4 @@
-import Sortable from "sortablejs";
+import type Sortable from "sortablejs";
 import { computed, nextTick, onBeforeUnmount, onMounted, type Ref, ref, watch } from "vue";
 import { t } from "../i18n/index.js";
 import { errorText, reorderProfiles, toast } from "../stores/index.js";
@@ -12,6 +12,7 @@ export function useProfileOrder(
   const chosenId = ref<string | null>(null);
   const saving = ref(false);
   const preview = ref<readonly string[] | null>(null);
+  let SortableCtor: typeof Sortable | undefined;
   let sortable: Sortable | undefined;
   let restoreBefore: ChildNode | null = null;
   let cancelled = false;
@@ -31,7 +32,8 @@ export function useProfileOrder(
   const busy = computed(() => chosenId.value !== null || saving.value);
 
   function cancelDrag(): void {
-    if (!sortable || !Sortable.dragged || !sortable.el.contains(Sortable.dragged) || cancelled) {
+    const dragged = SortableCtor?.dragged;
+    if (!sortable || !dragged || !sortable.el.contains(dragged) || cancelled) {
       return;
     }
     cancelled = true;
@@ -63,62 +65,74 @@ export function useProfileOrder(
   }
 
   watch(
-    grid,
-    (element, _previous, onCleanup) => {
-      if (!element) return;
-      sortable = new Sortable(element, {
-        draggable: ".profile-card",
-        handle: ".profile-card",
-        filter: ".profile-actions button",
-        preventOnFilter: false,
-        disabled: disabled.value || saving.value,
-        delay: 400,
-        delayOnTouchOnly: false,
-        touchStartThreshold: 6,
-        fallbackTolerance: 3,
-        forceFallback: true,
-        fallbackOnBody: true,
-        animation: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 150,
-        chosenClass: "profile-chosen",
-        ghostClass: "profile-placeholder",
-        fallbackClass: "profile-drag-ghost",
-        onChoose: (event) => {
-          cancelled = false;
-          suppressClick = true;
-          restoreBefore = event.item.nextSibling;
-          chosenId.value = event.item.dataset.id ?? null;
-        },
-        onStart: () => {
-          if (Sortable.ghost) {
-            Sortable.ghost.inert = true;
-            Sortable.ghost.setAttribute("aria-hidden", "true");
-          }
-        },
-        onUnchoose: () => {
-          chosenId.value = null;
-        },
-        onEnd: (event) => {
-          const ids = sortable?.toArray() ?? [];
-          // Restore the moved node before Vue applies the reactive order.
-          // Keep Vue's trailing fragment anchor in place: Sortable.sort()
-          // appends cards after that anchor and breaks later rollback renders.
-          if (restoreBefore === null || restoreBefore.parentNode === event.from) {
-            event.from.insertBefore(event.item, restoreBefore);
-          }
-          restoreBefore = null;
-          const inputCancelled =
-            "originalEvent" in event &&
-            event.originalEvent instanceof Event &&
-            event.originalEvent.type.endsWith("cancel");
-          if (!cancelled && !inputCancelled && event.item.dataset.id) {
-            void saveOrder(ids, event.item.dataset.id);
-          }
-        },
-      });
+    [grid, () => source.value.length > 1] as const,
+    ([element, reorderable], _previous, onCleanup) => {
+      if (!element || !reorderable) return;
+      let active = true;
       onCleanup(() => {
+        active = false;
         cancelDrag();
         sortable?.destroy();
         sortable = undefined;
+      });
+      void (
+        SortableCtor
+          ? Promise.resolve(SortableCtor)
+          : import("sortablejs").then((mod) => {
+              SortableCtor = mod.default;
+              return mod.default;
+            })
+      ).then((SortableClass) => {
+        if (!active || disposed) return;
+        sortable = new SortableClass(element, {
+          draggable: ".profile-card",
+          handle: ".profile-card",
+          filter: ".profile-actions button",
+          preventOnFilter: false,
+          disabled: disabled.value || saving.value,
+          delay: 400,
+          delayOnTouchOnly: false,
+          touchStartThreshold: 6,
+          fallbackTolerance: 3,
+          forceFallback: true,
+          fallbackOnBody: true,
+          animation: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 150,
+          chosenClass: "profile-chosen",
+          ghostClass: "profile-placeholder",
+          fallbackClass: "profile-drag-ghost",
+          onChoose: (event) => {
+            cancelled = false;
+            suppressClick = true;
+            restoreBefore = event.item.nextSibling;
+            chosenId.value = event.item.dataset.id ?? null;
+          },
+          onStart: () => {
+            if (SortableClass.ghost) {
+              SortableClass.ghost.inert = true;
+              SortableClass.ghost.setAttribute("aria-hidden", "true");
+            }
+          },
+          onUnchoose: () => {
+            chosenId.value = null;
+          },
+          onEnd: (event) => {
+            const ids = sortable?.toArray() ?? [];
+            // Restore the moved node before Vue applies the reactive order.
+            // Keep Vue's trailing fragment anchor in place: Sortable.sort()
+            // appends cards after that anchor and breaks later rollback renders.
+            if (restoreBefore === null || restoreBefore.parentNode === event.from) {
+              event.from.insertBefore(event.item, restoreBefore);
+            }
+            restoreBefore = null;
+            const inputCancelled =
+              "originalEvent" in event &&
+              event.originalEvent instanceof Event &&
+              event.originalEvent.type.endsWith("cancel");
+            if (!cancelled && !inputCancelled && event.item.dataset.id) {
+              void saveOrder(ids, event.item.dataset.id);
+            }
+          },
+        });
       });
     },
     { flush: "post" },
@@ -132,7 +146,8 @@ export function useProfileOrder(
   watch(() => source.value.map((profile) => profile.id).join(","), cancelDrag);
 
   function onKeydown(event: KeyboardEvent): void {
-    if (event.key === "Escape" && Sortable.dragged && grid.value?.contains(Sortable.dragged)) {
+    const dragged = SortableCtor?.dragged;
+    if (event.key === "Escape" && dragged && grid.value?.contains(dragged)) {
       event.preventDefault();
       cancelDrag();
     }

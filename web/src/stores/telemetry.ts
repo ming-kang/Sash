@@ -1,3 +1,4 @@
+import { markRaw } from "vue";
 import type { LogMessage, TrafficMessage } from "../types/index.js";
 import { HISTORY_LEN, isCoreHealthy, type StoredLogMessage, store } from "./state.js";
 
@@ -31,11 +32,15 @@ export function flushLogs(): void {
     flushTimer = null;
   }
   if (pendingLogs.length === 0) return;
-  store.logs = store.logs.concat(pendingLogs).slice(-LOG_LEN);
+  store.logs = markRaw(store.logs.concat(pendingLogs).slice(-LOG_LEN));
   pendingLogs = [];
 }
 
 export function clearLogs(): void {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
   pendingLogs = [];
-  store.logs = [];
+  store.logs = markRaw([]);
 }

@@ -7,13 +7,13 @@ import { adoptDaemonStatus } from "../stores/state.js";
 import { coreApplyActionLabel, coreApplyTooltip, coreUpdateText } from "./core-runtime.js";
 
 describe("core update progress text", () => {
-  afterEach(() => {
+  afterEach(async () => {
     markDaemonOffline();
-    setLocale("zh");
+    await setLocale("zh");
   });
 
-  it("renders the localized stage, bytes and note", () => {
-    setLocale("en");
+  it("renders the localized stage, bytes and note", async () => {
+    await setLocale("en");
     adoptDaemonStatus({
       ...testStatus(),
       coreUpdate: {
@@ -32,8 +32,8 @@ describe("core update progress text", () => {
     );
   });
 
-  it("renders the zh stage and hides when no update runs", () => {
-    setLocale("zh");
+  it("renders the zh stage and hides when no update runs", async () => {
+    await setLocale("zh");
     adoptDaemonStatus({
       ...testStatus(),
       coreUpdate: {
@@ -52,9 +52,9 @@ describe("core update progress text", () => {
 });
 
 describe("core apply copy", () => {
-  afterEach(() => {
+  afterEach(async () => {
     markDaemonOffline();
-    setLocale("zh");
+    await setLocale("zh");
   });
 
   type Configuration = ReturnType<typeof testStatus>["configuration"];
@@ -77,8 +77,8 @@ describe("core apply copy", () => {
     };
   }
 
-  it("names TUN and the restart cost in zh", () => {
-    setLocale("zh");
+  it("names TUN and the restart cost in zh", async () => {
+    await setLocale("zh");
     adoptDaemonStatus(
       statusWith({
         pending: true,
@@ -93,8 +93,8 @@ describe("core apply copy", () => {
     assert.equal(coreApplyActionLabel.value, "重启并应用");
   });
 
-  it("describes profile-only pending as an in-place reload in en", () => {
-    setLocale("en");
+  it("describes profile-only pending as an in-place reload in en", async () => {
+    await setLocale("en");
     adoptDaemonStatus(
       statusWith({
         pending: true,
@@ -109,8 +109,8 @@ describe("core apply copy", () => {
     assert.equal(coreApplyActionLabel.value, "Reload configuration");
   });
 
-  it("formats multiple pending causes in a stable localized list", () => {
-    setLocale("en");
+  it("formats multiple pending causes in a stable localized list", async () => {
+    await setLocale("en");
     adoptDaemonStatus(
       statusWith({
         pending: true,

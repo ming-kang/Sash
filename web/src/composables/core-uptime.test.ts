@@ -7,15 +7,15 @@ import { markDaemonOffline } from "../stores/runtime-actions.js";
 import { adoptDaemonStatus } from "../stores/state.js";
 import { useCoreUptime } from "./core-uptime.js";
 
-afterEach(() => {
+afterEach(async () => {
   markDaemonOffline();
-  setLocale("zh");
+  await setLocale("zh");
 });
 
 it("advances without a status refresh and follows Core stops and starts", async () => {
   const now = Date.UTC(2026, 8, 15, 12, 0, 59);
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now });
-  setLocale("en");
+  await setLocale("en");
   adoptDaemonStatus({
     ...testStatus(),
     core: {
