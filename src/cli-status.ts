@@ -1,7 +1,7 @@
 import type { AutostartStatus } from "./autostart/contract.js";
-import { coreUpdateProgressText } from "./core-update.js";
+import { coreUpdateProgressText } from "./core-update-progress.js";
 import { log } from "./log.js";
-import { readSashPackageInfo } from "./package-info.js";
+import { readSashPackageVersion } from "./package-constants.js";
 import type { CliObservedSystemProxy, CliRuntimeStatus } from "./status.js";
 
 export function autoStartValue(status: AutostartStatus): string {
@@ -88,7 +88,7 @@ export function printStatus(status: CliRuntimeStatus, verbose = false): void {
     ["Auto Start", autoStartValue(status.autostart)],
     ["Data Folder", status.paths.root],
   ]);
-  const installed = readSashPackageInfo().version;
+  const installed = readSashPackageVersion();
   if (verbose) {
     const transport = status.downloadTransport;
     log.info("");

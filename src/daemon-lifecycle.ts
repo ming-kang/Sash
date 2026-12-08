@@ -103,6 +103,23 @@ export async function evaluateDaemon(
 ): Promise<DaemonRunningInfo> {
   const record = readDaemonPidRecord(layout);
   const lease = readStateLockRecord(layout.daemonLeaseFile);
+
+  if (record && lease && lease.pid === record.pid && isProcessAlive(record.pid)) {
+    try {
+      const client = createDaemonClient(record.port, settings?.daemonSecret ?? "");
+      const health = await client.health();
+      if (health.bootId === record.token && health.pid === record.pid) {
+        return {
+          kind: "healthy",
+          running: true,
+          healthy: true,
+          pid: record.pid,
+          port: record.port,
+        };
+      }
+    } catch {}
+  }
+
   const liveLease = lease && !(await daemonPidGone(identityCache, lease.pid, lease.exe));
   const liveRecord = record && !(await daemonPidGone(identityCache, record.pid, record.exe));
   if (!liveLease && !liveRecord)
@@ -112,17 +129,13 @@ export async function evaluateDaemon(
       healthy: false,
       ...(record || lease ? { pid: record?.pid ?? lease?.pid } : {}),
     };
-  if (!lease || !record || !liveLease || !liveRecord || lease.pid !== record.pid) {
-    return { kind: "unhealthy", running: true, healthy: false, pid: lease?.pid ?? record?.pid };
-  }
-  try {
-    const client = createDaemonClient(record.port, (settings ?? loadSettings(layout)).daemonSecret);
-    const health = await client.health();
-    if (health.bootId === record.token && health.pid === record.pid) {
-      return { kind: "healthy", running: true, healthy: true, pid: record.pid, port: record.port };
-    }
-  } catch {}
-  return { kind: "unhealthy", running: true, healthy: false, pid: record.pid, port: record.port };
+  return {
+    kind: "unhealthy",
+    running: true,
+    healthy: false,
+    pid: lease?.pid ?? record?.pid,
+    ...(record ? { port: record.port } : {}),
+  };
 }
 
 function daemonNodeArgs(): string[] {
@@ -147,9 +160,11 @@ export function daemonSpawnEnv(
 
 export const DEFAULT_DAEMON_START_TIMEOUT_MS = 20_000;
 
+const STARTUP_POLL_INTERVALS_MS = [50, 75, 100, 150, 200] as const;
+
 async function spawnDaemonUnlocked(
   opts: { layout?: SashLayout; settings?: SashSettings; timeoutMs?: number } = {},
-): Promise<{ pid: number }> {
+): Promise<{ pid: number; port: number }> {
   const layout = opts.layout ?? sashLayout();
   const settings = opts.settings ?? loadSettings(layout);
   const timeoutMs = opts.timeoutMs ?? DEFAULT_DAEMON_START_TIMEOUT_MS;
@@ -157,14 +172,14 @@ async function spawnDaemonUnlocked(
   const identityCache: DaemonIdentityCache = new Map();
   const state = await evaluateDaemon(layout, settings, identityCache);
   if (state.kind === "healthy") {
-    return { pid: state.pid };
+    return { pid: state.pid, port: state.port };
   }
   if (state.kind !== "stopped") {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       await sleep(200);
       const current = await evaluateDaemon(layout, settings, identityCache);
-      if (current.kind === "healthy") return { pid: current.pid };
+      if (current.kind === "healthy") return { pid: current.pid, port: current.port };
       if (current.kind === "stopped") break;
     }
     throw new Error(
@@ -204,6 +219,7 @@ async function spawnDaemonUnlocked(
 
   const client = createDaemonClient(settings.daemonPort, settings.daemonSecret);
   const deadline = Date.now() + timeoutMs;
+  let attempt = 0;
 
   while (Date.now() < deadline) {
     if (spawnError) {
@@ -223,12 +239,15 @@ async function spawnDaemonUnlocked(
       if (record) {
         const health = await client.health();
         if (record.pid === pid && health.bootId === record.token && health.pid === pid) {
-          return { pid };
+          return { pid, port: record.port };
         }
       }
     } catch {}
 
-    await sleep(200);
+    const waitMs =
+      STARTUP_POLL_INTERVALS_MS[Math.min(attempt, STARTUP_POLL_INTERVALS_MS.length - 1)] ?? 200;
+    attempt += 1;
+    await sleep(waitMs);
   }
 
   const terminated = await killProcessGracefully(pid, {
@@ -250,7 +269,7 @@ async function spawnDaemonUnlocked(
 
 export async function spawnDaemon(
   opts: { layout?: SashLayout; settings?: SashSettings; timeoutMs?: number } = {},
-): Promise<{ pid: number }> {
+): Promise<{ pid: number; port: number }> {
   const layout = opts.layout ?? sashLayout();
   const settings = opts.settings ?? loadSettings(layout);
   const timeoutMs = opts.timeoutMs ?? DEFAULT_DAEMON_START_TIMEOUT_MS;
@@ -263,21 +282,34 @@ export async function spawnDaemon(
 
 export async function ensureDaemon(
   opts: { layout?: SashLayout; settings?: SashSettings; timeoutMs?: number } = {},
-): Promise<void> {
+): Promise<DaemonHealthyInfo & { spawned: boolean }> {
   const layout = opts.layout ?? sashLayout();
   const settings = opts.settings ?? loadSettings(layout);
   const state = await evaluateDaemon(layout, settings);
-  if (state.kind === "healthy") return;
-  await spawnDaemon({ layout, settings, timeoutMs: opts.timeoutMs });
+  if (state.kind === "healthy") return { ...state, spawned: false };
+  const started = await spawnDaemon({ layout, settings, timeoutMs: opts.timeoutMs });
+  return {
+    kind: "healthy",
+    running: true,
+    healthy: true,
+    pid: started.pid,
+    port: started.port,
+    spawned: true,
+  };
 }
 
 export async function stopDaemonFromCli(
-  opts: { layout?: SashLayout; settings?: SashSettings; timeoutMs?: number } = {},
+  opts: {
+    layout?: SashLayout;
+    settings?: SashSettings;
+    timeoutMs?: number;
+    knownState?: DaemonHealthyInfo;
+  } = {},
 ): Promise<boolean> {
   const layout = opts.layout ?? sashLayout();
   const settings = opts.settings ?? loadSettings(layout);
   const identityCache: DaemonIdentityCache = new Map();
-  const state = await evaluateDaemon(layout, settings, identityCache);
+  const state = opts.knownState ?? (await evaluateDaemon(layout, settings, identityCache));
   if (state.kind === "stopped") return true;
   if (state.kind !== "healthy") return false;
   const client = createDaemonClient(state.port, settings.daemonSecret);

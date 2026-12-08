@@ -1,5 +1,6 @@
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
 import http from "node:http";
+import type net from "node:net";
 import type { Duplex } from "node:stream";
 import { errorMessage } from "../error-utils.js";
 import { parseControllerAddress } from "../settings.js";
@@ -13,6 +14,24 @@ import {
 } from "./errors.js";
 import { type ParsedDaemonRequestTarget, sendError, sendSocketError } from "./http.js";
 
+const coreProxyAgent = new http.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15_000,
+  maxSockets: 32,
+  maxFreeSockets: 8,
+});
+
+const HOP_BY_HOP_HEADERS = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+
 function parseHostPort(address: string): { host: string; port: number } {
   const parsed = parseControllerAddress(address);
   if (!parsed) {
@@ -21,25 +40,27 @@ function parseHostPort(address: string): { host: string; port: number } {
   return { host: parsed.host, port: parsed.port };
 }
 
-/** Hop-by-hop fields (RFC 9110, section 7.6.1). */
-function endToEndHeaders(headers: IncomingHttpHeaders): IncomingHttpHeaders {
-  const result = { ...headers };
-  const connection = headers.connection ?? "";
-  for (const name of [
-    "connection",
-    "keep-alive",
-    "proxy-authenticate",
-    "proxy-authorization",
-    "te",
-    "trailer",
-    "transfer-encoding",
-    "upgrade",
-    ...connection
-      .toLowerCase()
-      .split(",")
-      .map((part) => part.trim()),
-  ])
-    delete result[name];
+function endToEndHeaders(
+  headers: IncomingHttpHeaders,
+  stripAuthAndHost = false,
+): IncomingHttpHeaders {
+  let connectionTokens: Set<string> | undefined;
+  const connection = headers.connection;
+  if (connection) {
+    connectionTokens = new Set();
+    for (const part of connection.split(",")) {
+      const token = part.trim().toLowerCase();
+      if (token) connectionTokens.add(token);
+    }
+  }
+  const result: IncomingHttpHeaders = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (value === undefined) continue;
+    if (HOP_BY_HOP_HEADERS.has(key)) continue;
+    if (connectionTokens?.has(key)) continue;
+    if (stripAuthAndHost && (key === "host" || key === "authorization")) continue;
+    result[key] = value;
+  }
   return result;
 }
 
@@ -67,22 +88,25 @@ export async function forwardToCore(
   target: ParsedDaemonRequestTarget,
 ): Promise<void> {
   const method = req.method?.toUpperCase() ?? "GET";
-  const pathname = coreApiTarget(target).split("?")[0] ?? "/";
-  const allowedMutation =
-    segmentsSurviveDecoding(pathname) &&
-    ((method === "PUT" && /^\/proxies\/[^/]+$/.test(pathname)) ||
-      (method === "DELETE" && /^\/connections(?:\/[^/]+)?$/.test(pathname)));
-  if (isControlMutation(method) && !allowedMutation) {
-    sendError(res, 403, "conflict", "Use Sash controls to change managed Core configuration");
-    return;
+  const upstreamTarget = coreApiTarget(target);
+  const mutation = isControlMutation(method);
+  if (mutation) {
+    const queryIndex = upstreamTarget.indexOf("?");
+    const pathname = queryIndex === -1 ? upstreamTarget : upstreamTarget.slice(0, queryIndex);
+    const allowedMutation =
+      segmentsSurviveDecoding(pathname) &&
+      ((method === "PUT" && /^\/proxies\/[^/]+$/.test(pathname)) ||
+        (method === "DELETE" && /^\/connections(?:\/[^/]+)?$/.test(pathname)));
+    if (!allowedMutation) {
+      sendError(res, 403, "conflict", "Use Sash controls to change managed Core configuration");
+      return;
+    }
   }
   const runtime = ctx.settings.runtime();
   const forward = () =>
-    forwardHttpToCore(req, res, coreApiTarget(target), runtime.controller, runtime.secret);
-  // The reply is already hijacked, so a proxy failure cannot fall back to the
-  // Fastify error handler; report it on the raw response instead.
+    forwardHttpToCore(req, res, upstreamTarget, runtime.controller, runtime.secret);
   try {
-    if (isControlMutation(method)) await ctx.gate.runLiveMutation(forward);
+    if (mutation) await ctx.gate.runLiveMutation(forward);
     else await forward();
   } catch (error) {
     if (!res.destroyed && !res.headersSent) {
@@ -107,9 +131,7 @@ export function forwardHttpToCore(
   secret: string,
 ): Promise<void> {
   const { host, port } = parseHostPort(controller);
-  const upstreamHeaders = endToEndHeaders(req.headers);
-  delete upstreamHeaders.host;
-  delete upstreamHeaders.authorization;
+  const upstreamHeaders = endToEndHeaders(req.headers, true);
   if (secret) {
     upstreamHeaders.authorization = `Bearer ${secret}`;
   }
@@ -119,6 +141,7 @@ export function forwardHttpToCore(
 
     const proxyReq = http.request(
       {
+        agent: coreProxyAgent,
         hostname: host,
         port,
         path: targetPath,
@@ -172,9 +195,11 @@ export function forwardWsToCore(
   secret: string,
 ): void {
   const { host, port } = parseHostPort(controller);
-  const upstreamHeaders: Record<string, string | string[] | undefined> = { ...req.headers };
-  delete upstreamHeaders.host;
-  delete upstreamHeaders.authorization;
+  const upstreamHeaders: Record<string, string | string[] | undefined> = {};
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (value === undefined || key === "host" || key === "authorization") continue;
+    upstreamHeaders[key] = value;
+  }
   if (secret) {
     upstreamHeaders.authorization = `Bearer ${secret}`;
   }
@@ -228,6 +253,11 @@ export function forwardWsToCore(
     readPendingClientData();
     socket.removeListener("readable", readPendingClientData);
     upstreamSocket = proxySocket;
+    proxySocket.setTimeout(0);
+    proxySocket.setNoDelay(true);
+    if ("setNoDelay" in socket && typeof (socket as net.Socket).setNoDelay === "function") {
+      (socket as net.Socket).setNoDelay(true);
+    }
     proxySocket.once("error", () => cleanup(true));
     proxySocket.once("close", () => cleanup(true));
 
@@ -247,6 +277,7 @@ export function forwardWsToCore(
       if (proxyHead.length > 0) socket.write(proxyHead);
       if (head.length > 0) proxySocket.write(head);
       for (const chunk of pendingClientChunks) proxySocket.write(chunk);
+      pendingClientChunks.length = 0;
       proxySocket.pipe(socket);
       socket.pipe(proxySocket);
     } catch {

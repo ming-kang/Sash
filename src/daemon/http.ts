@@ -3,6 +3,23 @@ import { STATUS_CODES } from "node:http";
 import type { Duplex } from "node:stream";
 import { type ApiErrorCode, apiErrorBody } from "../contracts.js";
 import type { ErrorPresentation } from "../error-utils.js";
+import { parseLoopbackHost } from "./auth.js";
+
+const SIMPLE_ORIGIN_TARGET = /^\/(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*$/;
+
+function stripTrailingSlashes(pathname: string): string {
+  let end = pathname.length;
+  while (end > 1 && pathname.charCodeAt(end - 1) === 47) end -= 1;
+  return end === pathname.length ? pathname : pathname.slice(0, end);
+}
+
+function isBlankBuffer(buffer: Buffer): boolean {
+  for (let i = 0; i < buffer.length; i += 1) {
+    const byte = buffer[i];
+    if (byte !== 0x20 && byte !== 0x09 && byte !== 0x0a && byte !== 0x0d) return false;
+  }
+  return true;
+}
 
 export class HttpError extends Error {
   constructor(
@@ -24,17 +41,27 @@ export interface ParsedDaemonRequestTarget {
   searchParams: URLSearchParams;
 }
 
-/**
- * Parse only HTTP origin-form request targets. Absolute-, authority-,
- * asterisk-, network-path and cross-authority backslash forms are rejected so
- * authentication and forwarding always consume one canonical pathname.
- */
 export function parseDaemonRequestTarget(
   rawTarget: string,
   hostHeader: string,
+  canonicalHost?: string,
 ): ParsedDaemonRequestTarget {
   if (!rawTarget.startsWith("/") || rawTarget.startsWith("//")) {
     throw new Error("Unsupported HTTP request-target form");
+  }
+  if (SIMPLE_ORIGIN_TARGET.test(rawTarget) && (canonicalHost || parseLoopbackHost(hostHeader))) {
+    const queryIndex = rawTarget.indexOf("?");
+    const pathname = queryIndex === -1 ? rawTarget : rawTarget.slice(0, queryIndex);
+    if (!pathname.includes("/.")) {
+      const search =
+        queryIndex === -1 || queryIndex === rawTarget.length - 1 ? "" : rawTarget.slice(queryIndex);
+      return {
+        originalPathname: pathname,
+        routePathname: stripTrailingSlashes(pathname),
+        search,
+        searchParams: search ? new URLSearchParams(search) : new URLSearchParams(),
+      };
+    }
   }
   const base = new URL(`http://${hostHeader}`);
   const url = new URL(rawTarget, base);
@@ -43,7 +70,7 @@ export function parseDaemonRequestTarget(
   }
   return {
     originalPathname: url.pathname,
-    routePathname: url.pathname.replace(/\/+$/, "") || "/",
+    routePathname: stripTrailingSlashes(url.pathname),
     search: url.search,
     searchParams: url.searchParams,
   };
@@ -51,8 +78,8 @@ export function parseDaemonRequestTarget(
 
 declare module "node:http" {
   interface IncomingMessage {
-    /** The canonical request target stamped by the outer listener. */
     daemonTarget?: ParsedDaemonRequestTarget;
+    daemonHost?: string;
   }
 }
 
@@ -65,11 +92,18 @@ export type RequestTargetResult =
   | { ok: true; target: ParsedDaemonRequestTarget }
   | { ok: false; message: string };
 
-export function parseRequestTarget(req: IncomingMessage): RequestTargetResult {
+export function parseRequestTarget(
+  req: IncomingMessage,
+  canonicalHost?: string,
+): RequestTargetResult {
   try {
     return {
       ok: true,
-      target: parseDaemonRequestTarget(req.url ?? "/", req.headers.host ?? ""),
+      target: parseDaemonRequestTarget(
+        req.url ?? "/",
+        req.headers.host ?? "",
+        canonicalHost ?? req.daemonHost,
+      ),
     };
   } catch {
     return { ok: false, message: "Invalid request target" };
@@ -118,13 +152,17 @@ function parseJsonBody(req: IncomingMessage, maxBytes = 1024 * 1024): Promise<un
       if (settled) return;
       settled = true;
       cleanup();
-      const raw = Buffer.concat(chunks).toString("utf8").trim();
-      if (!raw) {
+      if (bytes === 0) {
+        resolve({});
+        return;
+      }
+      const buffer = chunks.length === 1 && chunks[0] ? chunks[0] : Buffer.concat(chunks, bytes);
+      if (isBlankBuffer(buffer)) {
         resolve({});
         return;
       }
       try {
-        resolve(JSON.parse(raw));
+        resolve(JSON.parse(buffer.toString("utf8")));
       } catch {
         reject(new HttpError(400, "Invalid JSON request body"));
       }

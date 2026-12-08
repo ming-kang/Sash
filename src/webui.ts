@@ -2,13 +2,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-/**
- * The dashboard always comes from the running package, so upgrading Sash
- * replaces it; nothing in the data folder can pin an older copy.
- */
-export function resolveUiDir(
-  runtimeDir = path.dirname(fileURLToPath(import.meta.url)),
-): string | null {
+const DEFAULT_RUNTIME_DIR = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_DIST_UI = path.join(DEFAULT_RUNTIME_DIR, "ui");
+const DEFAULT_DIST_INDEX = path.join(DEFAULT_DIST_UI, "index.html");
+const DEFAULT_DEV_UI = path.join(path.dirname(DEFAULT_RUNTIME_DIR), "dist", "ui");
+const DEFAULT_DEV_INDEX = path.join(DEFAULT_DEV_UI, "index.html");
+
+export function resolveUiDir(runtimeDir?: string): string | null {
+  if (runtimeDir === undefined) {
+    if (fs.existsSync(DEFAULT_DIST_INDEX)) return DEFAULT_DIST_UI;
+    if (fs.existsSync(DEFAULT_DEV_INDEX)) return DEFAULT_DEV_UI;
+    return null;
+  }
+
   const distUi = path.join(runtimeDir, "ui");
   if (fs.existsSync(path.join(distUi, "index.html"))) {
     return distUi;
@@ -22,6 +28,6 @@ export function resolveUiDir(
   return null;
 }
 
-export function uiInstalled(runtimeDir = path.dirname(fileURLToPath(import.meta.url))): boolean {
+export function uiInstalled(runtimeDir?: string): boolean {
   return resolveUiDir(runtimeDir) !== null;
 }

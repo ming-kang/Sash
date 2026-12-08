@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import FindMyWay from "find-my-way";
 import type { ApiErrorCode } from "../contracts.js";
-import { isLoopbackHostHeader, isLoopbackOriginHeader } from "./auth.js";
+import { isLoopbackOriginHeader, parseLoopbackHost } from "./auth.js";
 import type { DaemonContext } from "./context.js";
 import type { JsonObject, ParsedDaemonRequestTarget } from "./http.js";
 import { coreApiTarget } from "./proxy.js";
@@ -62,7 +62,7 @@ function methodOrder(method: string): number {
   return index < 0 ? METHOD_ORDER.length : index;
 }
 
-type RouteMatch =
+export type RouteMatch =
   | { kind: "matched"; route: RouteDef; params: Record<string, string | undefined> }
   | { kind: "methodNotAllowed"; allow: readonly string[] }
   | { kind: "notFound" };
@@ -72,10 +72,6 @@ interface RouteLookupHit {
   params: Record<string, string | undefined>;
 }
 
-// find-my-way keys matches on (method, path). Mirroring the route table into a
-// shadow tree under one sentinel method lets a single find() answer "which
-// route defs own this pathname?" — the 405 Allow decision and the WebSocket
-// upgrade check both need exactly that, while Fastify does real dispatch.
 const LOOKUP_METHOD = "ACL";
 const lookupHandler = (): void => undefined;
 
@@ -102,23 +98,12 @@ function buildRouteLookup(routes: readonly RouteDef[]) {
   };
 }
 
-const routeLookups = new WeakMap<readonly RouteDef[], ReturnType<typeof buildRouteLookup>>();
-
-function routeLookup(routes: readonly RouteDef[]): ReturnType<typeof buildRouteLookup> {
-  let lookup = routeLookups.get(routes);
-  if (!lookup) {
-    lookup = buildRouteLookup(routes);
-    routeLookups.set(routes, lookup);
-  }
-  return lookup;
-}
-
-export function matchRoute(
-  routes: readonly RouteDef[],
+function matchWithLookup(
+  lookup: (pathname: string) => RouteLookupHit | undefined,
   method: string,
   pathname: string,
 ): RouteMatch {
-  const hit = routeLookup(routes)(pathname);
+  const hit = lookup(pathname);
   if (!hit) return { kind: "notFound" };
   const allowed = new Set<string>();
   for (const route of hit.defs) {
@@ -130,6 +115,32 @@ export function matchRoute(
   return { kind: "methodNotAllowed", allow };
 }
 
+const routeLookups = new WeakMap<readonly RouteDef[], ReturnType<typeof buildRouteLookup>>();
+
+function routeLookup(routes: readonly RouteDef[]): ReturnType<typeof buildRouteLookup> {
+  let lookup = routeLookups.get(routes);
+  if (!lookup) {
+    lookup = buildRouteLookup(routes);
+    routeLookups.set(routes, lookup);
+  }
+  return lookup;
+}
+
+export function createRouteMatcher(
+  routes: readonly RouteDef[],
+): (method: string, pathname: string) => RouteMatch {
+  const lookup = routeLookup(routes);
+  return (method, pathname) => matchWithLookup(lookup, method, pathname);
+}
+
+export function matchRoute(
+  routes: readonly RouteDef[],
+  method: string,
+  pathname: string,
+): RouteMatch {
+  return matchWithLookup(routeLookup(routes), method, pathname);
+}
+
 export interface RequestBoundaryFailure {
   status: 403 | 421;
   code: ApiErrorCode;
@@ -137,8 +148,11 @@ export interface RequestBoundaryFailure {
 }
 
 export function checkLoopbackBoundary(req: IncomingMessage): RequestBoundaryFailure | undefined {
-  if (!isLoopbackHostHeader(req.headers.host))
-    return { status: 421, code: "http", message: "Invalid Host header" };
+  const canonicalHost = parseLoopbackHost(
+    Array.isArray(req.headers.host) ? req.headers.host[0] : req.headers.host,
+  );
+  if (!canonicalHost) return { status: 421, code: "http", message: "Invalid Host header" };
+  req.daemonHost = canonicalHost;
   if (!isLoopbackOriginHeader(req.headers.origin))
     return { status: 403, code: "unauthorized", message: "Invalid Origin header" };
   return undefined;

@@ -12,7 +12,7 @@ import {
   type SubscriptionFetch,
 } from "./mihomo-config.js";
 import type { SashLayout } from "./paths.js";
-import { pruneProfileFiles } from "./profile-cleanup.js";
+import { pruneProfileFilesAsync } from "./profile-cleanup.js";
 import {
   inspectProfileOffThread,
   type ProfileSummary,
@@ -89,6 +89,17 @@ export function readProfileText(
   return fs.readFileSync(file, "utf8");
 }
 
+export async function readProfileTextAsync(
+  layout: SashLayout,
+  profile: Pick<ProfileMeta, "id" | "revision">,
+): Promise<string> {
+  const file = profileFilePath(layout, profile.id, profile.revision);
+  const stat = await fs.promises.lstat(file);
+  if (!stat.isFile() || stat.size > PROFILE_DOWNLOAD_SIZE_LIMIT)
+    throw new Error("Profile must be a bounded regular file");
+  return fs.promises.readFile(file, "utf8");
+}
+
 export function allocateProfileId(index: ProfilesIndex, layout: SashLayout): string {
   let id = BigInt(Date.now());
   while (
@@ -116,7 +127,7 @@ export async function renderActiveConfig(
 ): Promise<GeneratedConfig> {
   const active = getActiveProfile(state.profiles);
   return active
-    ? renderProfileOffThread(readProfileText(layout, active), state.settings)
+    ? renderProfileOffThread(await readProfileTextAsync(layout, active), state.settings)
     : renderConfig(buildDefaultConfig(), state.settings, "default");
 }
 
@@ -208,7 +219,7 @@ export class ProfileService {
     let unchanged = false;
     if (previous) {
       try {
-        unchanged = readProfileText(this.options.layout, previous) === text;
+        unchanged = (await readProfileTextAsync(this.options.layout, previous)) === text;
       } catch {}
     }
     let revision = previous?.revision ?? 0;
@@ -328,6 +339,15 @@ export class ProfileService {
     };
   }
 
+  async readContentAsync(id: string): Promise<{ name: string; content: string; revision: number }> {
+    const profile = this.requireProfile(this.list(), id);
+    return {
+      name: profile.name,
+      content: await readProfileTextAsync(this.options.layout, profile),
+      revision: profile.revision,
+    };
+  }
+
   async writeContent(id: string, content: string, revision: number): Promise<ProfileUpdateResult> {
     await profileInput(content);
     return this.commitProfile(async () => {
@@ -361,7 +381,7 @@ export class ProfileService {
   ): Promise<{ activeId: string | null; proxyCount: number; applied: boolean }> {
     const before = id === null ? null : this.requireProfile(this.list(), id);
     const summary = before
-      ? await profileInput(readProfileText(this.options.layout, before))
+      ? await profileInput(await readProfileTextAsync(this.options.layout, before))
       : null;
     await this.options.commit(async () => {
       const state = this.options.state.snapshot();
@@ -490,7 +510,7 @@ export class ProfileService {
   async cleanup(nowMs = Date.now()): Promise<number> {
     this.options.assertMutable?.();
     const state = this.options.state.snapshot();
-    const removed = pruneProfileFiles(this.options.layout, state.profiles, {
+    const removed = await pruneProfileFilesAsync(this.options.layout, state.profiles, {
       nowMs,
       cleanTemp: this.options.canCleanTemp?.() ?? true,
     });

@@ -1,6 +1,5 @@
 import path from "node:path";
 import { isPlainObject } from "../json-shape.js";
-import { findExecutableOnPath } from "../process.js";
 import { type AutostartContext, requireCommandSuccess } from "./context.js";
 
 const REGISTRY_RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -70,9 +69,7 @@ async function runRegistryScript(
   script: string,
   env?: NodeJS.ProcessEnv,
 ): Promise<string> {
-  const shell =
-    findExecutableOnPath("pwsh.exe", ctx.env) ??
-    windowsSystemPath(ctx, path.join("WindowsPowerShell", "v1.0", "powershell.exe"));
+  const shell = windowsSystemPath(ctx, path.join("WindowsPowerShell", "v1.0", "powershell.exe"));
   const result = await ctx.run(
     shell,
     [

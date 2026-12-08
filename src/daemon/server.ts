@@ -6,7 +6,7 @@ import type { RuntimeLifecycle } from "../runtime-lifecycle.js";
 import type { CoreSupervisor } from "../supervisor.js";
 import { buildDaemonContext, type DaemonApp, type DaemonDeps } from "./app.js";
 import { isControlRequestAuthorized } from "./auth.js";
-import { buildDaemonApp } from "./fastify-app.js";
+import { createDaemonDispatcher } from "./dispatch.js";
 import { parseRequestTarget, sendError, sendSocketError } from "./http.js";
 import { forwardWsToCore } from "./proxy.js";
 import { checkLoopbackBoundary, matchWebSocketUpgrade } from "./router.js";
@@ -39,10 +39,7 @@ export function createDaemonServer(deps: DaemonDeps): DaemonInstance {
   const app: DaemonApp = buildDaemonContext(deps);
   const { context } = app;
   const routes = buildRoutes();
-  const fastify = buildDaemonApp(context, routes);
-  fastify.ready((err) => {
-    if (err) console.error("[sashd] Fastify initialization failed:", err);
-  });
+  const dispatch = createDaemonDispatcher(context, routes);
 
   const server = http.createServer((req: IncomingMessage, res) => {
     const boundary = checkLoopbackBoundary(req);
@@ -50,15 +47,14 @@ export function createDaemonServer(deps: DaemonDeps): DaemonInstance {
       sendError(res, boundary.status, boundary.code, boundary.message);
       return;
     }
-    const parsed = parseRequestTarget(req);
+    const parsed = parseRequestTarget(req, req.daemonHost);
     if (!parsed.ok) {
       sendError(res, 400, "http", parsed.message);
       return;
     }
     req.method = req.method?.toUpperCase() ?? "GET";
     req.daemonTarget = parsed.target;
-    req.url = parsed.target.routePathname + parsed.target.search;
-    fastify.routing(req, res);
+    dispatch(req, res);
   });
 
   const upgradedSockets = new Set<Duplex>();
@@ -68,12 +64,14 @@ export function createDaemonServer(deps: DaemonDeps): DaemonInstance {
       sendSocketError(socket, boundary.status, boundary.code, boundary.message);
       return;
     }
-    if (!isControlRequestAuthorized(req, context.settings.committed().daemonSecret)) {
+    if (
+      !isControlRequestAuthorized(req, context.settings.committed().daemonSecret, req.daemonHost)
+    ) {
       sendSocketError(socket, 401, "unauthorized", "Unauthorized WebSocket request");
       return;
     }
 
-    const parsed = parseRequestTarget(req);
+    const parsed = parseRequestTarget(req, req.daemonHost);
     if (!parsed.ok) {
       sendSocketError(socket, 400, "http", parsed.message);
       return;

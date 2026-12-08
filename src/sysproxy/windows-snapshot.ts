@@ -236,8 +236,8 @@ export async function runWindowsPowerShell<T>(
   parse: (output: string) => T | null,
 ): Promise<T | null> {
   const shells = [
-    () => findExecutableOnPath("pwsh.exe"),
     () => windowsSystemExecutable("WindowsPowerShell/v1.0/powershell.exe"),
+    () => findExecutableOnPath("pwsh.exe"),
   ];
   for (const resolveShell of shells) {
     try {
@@ -387,19 +387,50 @@ async function queryLanEffectiveOptions(
  * the target. A missing or unparseable DefaultConnectionSettings falls
  * back to InternetQueryOption; anything unproven fails the apply.
  */
+function connectionsMatchTarget(
+  current: WindowsSystemProxySnapshot,
+  target: WindowsSystemProxySnapshot,
+): boolean {
+  const names = new Set([
+    ...Object.keys(target.connections).filter((name) => WIN_LAN_CONNECTIONS.has(name)),
+    ...Object.keys(current.connections).filter((name) => WIN_LAN_CONNECTIONS.has(name)),
+    LAN_CONNECTION_DEFAULT,
+  ]);
+  for (const name of names) {
+    const cur = current.connections[name];
+    const expected = target.connections[name];
+    if (cur === undefined && expected === undefined) continue;
+    if (cur !== undefined && expected !== undefined && blobsSemanticallyEqual(cur, expected)) {
+      continue;
+    }
+    const sem = cur === undefined ? null : parseConnectionBlobSemantics(cur);
+    const expectedSem = expected === undefined ? null : parseConnectionBlobSemantics(expected);
+    if (sem !== null && lanEffectiveMatch(sem, expectedSem, target)) continue;
+    return false;
+  }
+  return true;
+}
+
 export async function verifyWindowsLanConnections(
   target: WindowsSystemProxySnapshot,
   run: CommandRunner,
   capture: () => Promise<WindowsSystemProxySnapshot>,
 ): Promise<void> {
-  // WinINet regenerates the LAN blobs asynchronously after refresh.
+  // WinINet regenerates LAN blobs asynchronously after refresh; exit early once
+  // target semantics already hold across one confirmation check.
+  const pollDelaysMs = [150, 250, 400] as const;
   let current = await capture();
   let stable = 0;
   for (let attempt = 0; attempt < 8 && stable < 2; attempt += 1) {
+    const matched = connectionsMatchTarget(current, target);
+    if (matched && stable >= 1) break;
     const seen = JSON.stringify(current.connections);
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    const waitMs = pollDelaysMs[Math.min(attempt, pollDelaysMs.length - 1)] ?? 400;
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
     current = await capture();
-    stable = JSON.stringify(current.connections) === seen ? stable + 1 : 0;
+    const unchanged = JSON.stringify(current.connections) === seen;
+    stable = unchanged ? stable + 1 : 0;
+    if (unchanged && matched) break;
   }
   const names = new Set([
     ...Object.keys(target.connections).filter((name) => WIN_LAN_CONNECTIONS.has(name)),

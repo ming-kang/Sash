@@ -1,5 +1,5 @@
 import { writeCliDebug } from "./cli-errors.js";
-import { type CoreUpdateProgressPrinter, coreUpdateProgressText } from "./core-update.js";
+import { type CoreUpdateProgressPrinter, coreUpdateProgressText } from "./core-update-progress.js";
 import { errorMessage } from "./error-utils.js";
 
 const outputClosed = new AbortController();

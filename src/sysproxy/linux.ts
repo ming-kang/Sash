@@ -134,28 +134,26 @@ function linuxSnapshot(values: SnapshotValues): PosixSystemProxySnapshot {
 }
 
 async function captureGnome(runner: Runner): Promise<SnapshotValues> {
-  // Conservative model: dconf cannot reliably report the user layer alone
-  // (`dconf dump`/`read` merge system sources), so presence is not recorded.
-  // Apply writes only changed keys; restore writes the captured raw back
-  // for exactly those — an unverifiable restore fails loudly, never guesses.
-  const values: SnapshotValues = { [RAW_VALUES]: {} };
-  for (const key of GNOME_MANAGED_KEYS) {
-    const dot = key.indexOf(".");
-    const [schemaName, leaf] =
-      dot > 0
-        ? [`org.gnome.system.proxy.${key.slice(0, dot)}`, key.slice(dot + 1)]
-        : [GNOME_SCHEMAS.proxy, key];
-    let raw: string;
-    try {
-      raw = await runner("gsettings", ["get", schemaName, leaf]);
-    } catch (error) {
-      // A failed read must abort the snapshot — recording null would
-      // silently drop the user's current value on restore.
-      throw new Error(`Could not read GNOME proxy setting ${key}: ${(error as Error).message}`);
-    }
-    const trimmed = raw.trim();
+  const rawValues: Record<string, string> = {};
+  const values: SnapshotValues = { [RAW_VALUES]: rawValues };
+  const entries = await Promise.all(
+    GNOME_MANAGED_KEYS.map(async (key) => {
+      const dot = key.indexOf(".");
+      const [schemaName, leaf] =
+        dot > 0
+          ? [`org.gnome.system.proxy.${key.slice(0, dot)}`, key.slice(dot + 1)]
+          : [GNOME_SCHEMAS.proxy, key];
+      try {
+        const raw = await runner("gsettings", ["get", schemaName, leaf]);
+        return [key, raw.trim()] as const;
+      } catch (error) {
+        throw new Error(`Could not read GNOME proxy setting ${key}: ${(error as Error).message}`);
+      }
+    }),
+  );
+  for (const [key, trimmed] of entries) {
     values[key] = parseGVariant(trimmed);
-    (values[RAW_VALUES] as Record<string, string>)[key] = trimmed;
+    rawValues[key] = trimmed;
   }
   return values;
 }
@@ -191,26 +189,30 @@ function gvariant(value: string | number | boolean | string[] | null): string {
 
 async function applyGnome(runner: Runner, values: SnapshotValues): Promise<void> {
   const raw = rawMap(values);
-  for (const key of GNOME_MANAGED_KEYS) {
+  const candidates = GNOME_MANAGED_KEYS.flatMap((key) => {
     const value = values[key];
-    if (value === undefined) continue;
+    if (value === undefined) return [];
     const dot = key.indexOf(".");
     const [schemaName, leaf] =
       dot > 0
         ? [`org.gnome.system.proxy.${key.slice(0, dot)}`, key.slice(dot + 1)]
         : [GNOME_SCHEMAS.proxy, key];
-    // Write the captured raw text verbatim when we have it, else the
-    // serialized target value — and only when the text actually changes,
-    // so credentials and unrelated keys are never touched.
     const desired = raw[key] ?? gvariant(value as string | number | boolean | string[] | null);
-    let current: string;
-    try {
-      current = (await runner("gsettings", ["get", schemaName, leaf])).trim();
-    } catch {
-      current = "";
-    }
-    if (current === desired) continue;
-    await runner("gsettings", ["set", schemaName, leaf, desired]);
+    return [{ schemaName, leaf, desired }];
+  });
+  const currentValues = await Promise.all(
+    candidates.map(async ({ schemaName, leaf }) => {
+      try {
+        return (await runner("gsettings", ["get", schemaName, leaf])).trim();
+      } catch {
+        return "";
+      }
+    }),
+  );
+  for (let i = 0; i < candidates.length; i += 1) {
+    const entry = candidates[i];
+    if (!entry || currentValues[i] === entry.desired) continue;
+    await runner("gsettings", ["set", entry.schemaName, entry.leaf, entry.desired]);
   }
 }
 
@@ -266,33 +268,38 @@ async function captureKde(
   tools: { read: string; write: string },
   env: NodeJS.ProcessEnv,
 ): Promise<SnapshotValues> {
-  const values: SnapshotValues = { [RAW_VALUES]: {}, [ABSENT_KEYS]: {} };
+  const rawValues: Record<string, string> = {};
+  const absentValues: Record<string, boolean> = {};
+  const values: SnapshotValues = { [RAW_VALUES]: rawValues, [ABSENT_KEYS]: absentValues };
   const present = await kdePresentKeys(env);
-  for (const key of KDE_MANAGED_KEYS) {
-    const kdeKey = key.slice(KDE_GROUP.length + 1);
-    if (!present.has(kdeKey)) {
-      values[key] = null;
-      (values[ABSENT_KEYS] as Record<string, boolean>)[key] = true;
+  const reads = await Promise.all(
+    KDE_MANAGED_KEYS.map(async (key) => {
+      const kdeKey = key.slice(KDE_GROUP.length + 1);
+      if (!present.has(kdeKey)) return { key, kdeKey, present: false as const };
+      try {
+        const raw = await runner(tools.read, [
+          "--file",
+          "kioslaverc",
+          "--group",
+          KDE_GROUP,
+          "--key",
+          kdeKey,
+        ]);
+        return { key, kdeKey, present: true as const, raw };
+      } catch (error) {
+        throw new Error(`Could not read KDE proxy setting ${key}: ${(error as Error).message}`);
+      }
+    }),
+  );
+  for (const entry of reads) {
+    if (!entry.present) {
+      values[entry.key] = null;
+      absentValues[entry.key] = true;
       continue;
     }
-    let raw: string;
-    try {
-      raw = await runner(tools.read, [
-        "--file",
-        "kioslaverc",
-        "--group",
-        KDE_GROUP,
-        "--key",
-        kdeKey,
-      ]);
-    } catch (error) {
-      throw new Error(`Could not read KDE proxy setting ${key}: ${(error as Error).message}`);
-    }
-    // kreadconfig prints the entry text plus one terminator newline —
-    // keep every other byte verbatim so spaced values round-trip.
-    const text = raw.replace(/\r?\n$/, "");
-    values[key] = text === "" ? "" : kdeKey === "ProxyType" ? Number(text) : text;
-    (values[RAW_VALUES] as Record<string, string>)[key] = text;
+    const text = entry.raw.replace(/\r?\n$/, "");
+    values[entry.key] = text === "" ? "" : entry.kdeKey === "ProxyType" ? Number(text) : text;
+    rawValues[entry.key] = text;
   }
   return values;
 }

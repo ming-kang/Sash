@@ -1,27 +1,78 @@
 import net from "node:net";
-import { z } from "zod";
+import { isPlainObject } from "../json-shape.js";
 
 export const HELPER_PIPE = "\\\\.\\pipe\\sash-tun";
 /** Bumped together with protocolVersion in helper/server.go. */
 export const HELPER_PROTOCOL = 2;
 
-const helperGuardSchema = z.object({
-  active: z.boolean(),
-  device: z.string().optional(),
-  interfaceIndex: z.number().int().nonnegative().optional(),
-});
-export type HelperGuard = z.output<typeof helperGuardSchema>;
+export interface HelperGuard {
+  active: boolean;
+  device?: string;
+  interfaceIndex?: number;
+}
 
-const helperReplySchema = z.object({
-  ok: z.boolean(),
-  protocol: z.number().int(),
-  home: z.string(),
-  running: z.boolean(),
-  pid: z.number().int().positive().optional(),
-  guard: helperGuardSchema.optional(),
-  error: z.string().optional(),
-});
-export type HelperReply = z.output<typeof helperReplySchema>;
+export interface HelperReply {
+  ok: boolean;
+  protocol: number;
+  home: string;
+  running: boolean;
+  pid?: number;
+  guard?: HelperGuard;
+  error?: string;
+}
+
+function parseHelperGuard(value: unknown): HelperGuard {
+  if (!isPlainObject(value) || typeof value.active !== "boolean") {
+    throw new Error("Invalid helper guard");
+  }
+  const guard: HelperGuard = { active: value.active };
+  if (value.device !== undefined) {
+    if (typeof value.device !== "string") throw new Error("Invalid helper guard device");
+    guard.device = value.device;
+  }
+  if (value.interfaceIndex !== undefined) {
+    if (
+      typeof value.interfaceIndex !== "number" ||
+      !Number.isSafeInteger(value.interfaceIndex) ||
+      value.interfaceIndex < 0
+    ) {
+      throw new Error("Invalid helper guard interfaceIndex");
+    }
+    guard.interfaceIndex = value.interfaceIndex;
+  }
+  return guard;
+}
+
+function parseHelperReply(value: unknown): HelperReply {
+  if (
+    !isPlainObject(value) ||
+    typeof value.ok !== "boolean" ||
+    typeof value.protocol !== "number" ||
+    !Number.isSafeInteger(value.protocol) ||
+    typeof value.home !== "string" ||
+    typeof value.running !== "boolean"
+  ) {
+    throw new Error("Invalid helper reply");
+  }
+  const reply: HelperReply = {
+    ok: value.ok,
+    protocol: value.protocol,
+    home: value.home,
+    running: value.running,
+  };
+  if (value.pid !== undefined) {
+    if (typeof value.pid !== "number" || !Number.isSafeInteger(value.pid) || value.pid <= 0) {
+      throw new Error("Invalid helper pid");
+    }
+    reply.pid = value.pid;
+  }
+  if (value.guard !== undefined) reply.guard = parseHelperGuard(value.guard);
+  if (value.error !== undefined) {
+    if (typeof value.error !== "string") throw new Error("Invalid helper error");
+    reply.error = value.error;
+  }
+  return reply;
+}
 
 export function helperGuardUnsupportedWarning(reply: HelperReply): string | null {
   if (reply.protocol >= HELPER_PROTOCOL) return null;
@@ -71,7 +122,7 @@ export function requestHelper(
       clearTimeout(timer);
       socket.end();
       try {
-        resolve(helperReplySchema.parse(JSON.parse(buffer.slice(0, newline))));
+        resolve(parseHelperReply(JSON.parse(buffer.slice(0, newline))));
       } catch {
         reject(new Error("TUN helper sent an invalid reply"));
       }

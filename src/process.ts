@@ -166,9 +166,7 @@ async function classifyLinuxProcess(
 }
 
 async function windowsProcessImageAsync(pid: number): Promise<string> {
-  const shell =
-    findExecutableOnPath("pwsh.exe") ??
-    windowsSystemExecutable(path.join("WindowsPowerShell", "v1.0", "powershell.exe"));
+  const shell = windowsSystemExecutable(path.join("WindowsPowerShell", "v1.0", "powershell.exe"));
   const script = `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $p = Get-Process -Id ${pid} -ErrorAction Stop; if ($p.Path) { [Console]::Out.Write($p.Path) } else { [Console]::Out.Write($p.ProcessName) }`;
   return (
     await runSanitizedCommandAsync(shell, [
@@ -327,19 +325,29 @@ export function windowsSystemExecutable(relativePath: string): string {
     : path.basename(relativePath);
 }
 
+const executablePathCache = new Map<string, string | null>();
+
 export function findExecutableOnPath(
   command: string,
   sourceEnv: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
-  for (const directory of (sourceEnv.PATH ?? sourceEnv.Path ?? "").split(path.delimiter)) {
+  const pathEnv = sourceEnv.PATH ?? sourceEnv.Path ?? "";
+  const cacheKey = `${command}\0${pathEnv}`;
+  const cached = executablePathCache.get(cacheKey);
+  if (cached !== undefined) return cached ?? undefined;
+  for (const directory of pathEnv.split(path.delimiter)) {
     if (!directory || !path.isAbsolute(directory)) continue;
     const candidate = path.join(directory, command);
     try {
       if (!fs.lstatSync(candidate).isFile()) continue;
       fs.accessSync(candidate, fs.constants.X_OK);
+      if (executablePathCache.size >= 64) executablePathCache.clear();
+      executablePathCache.set(cacheKey, candidate);
       return candidate;
     } catch {}
   }
+  if (executablePathCache.size >= 64) executablePathCache.clear();
+  executablePathCache.set(cacheKey, null);
   return undefined;
 }
 

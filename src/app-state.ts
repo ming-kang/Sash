@@ -3,7 +3,7 @@ import { errorMessage } from "./error-utils.js";
 import { atomicWriteFile, atomicWriteFileSync } from "./fs-atomic.js";
 import { deepFreeze, isPlainObject } from "./json-shape.js";
 import { type SashLayout, sashLayout } from "./paths.js";
-import { type ProfilesIndex, parseProfilesIndex } from "./profiles.js";
+import { type ProfilesIndex, parseProfilesIndex } from "./profile-index.js";
 import {
   DEFAULT_SETTINGS,
   generateSecret,

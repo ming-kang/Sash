@@ -107,10 +107,11 @@ export function logCursorAtEnd(file: string): LogFileCursor {
   }
 }
 
-export function readLogGrowth(
+function readLogGrowthBatch(
   file: string,
   cursor: LogFileCursor,
-  chunkBytes = LOG_FOLLOW_CHUNK_BYTES,
+  chunkBytes: number,
+  maxChunks: number,
 ): LogGrowth {
   validateChunkBytes(chunkBytes);
   const safeOffset = Number.isSafeInteger(cursor.offset) && cursor.offset >= 0 ? cursor.offset : 0;
@@ -120,7 +121,7 @@ export function readLogGrowth(
     const stat = fs.fstatSync(fd);
     if (!stat.isFile()) throw new Error(`Log path is not a regular file: ${file}`);
     const identity = fileIdentity(stat);
-    const position = cursor.identity === identity && stat.size >= safeOffset ? safeOffset : 0;
+    let position = cursor.identity === identity && stat.size >= safeOffset ? safeOffset : 0;
     if (position >= stat.size) {
       return {
         chunks: [],
@@ -130,14 +131,19 @@ export function readLogGrowth(
       };
     }
 
-    const length = Math.min(chunkBytes, stat.size - position);
-    const chunk = Buffer.allocUnsafe(length);
-    const bytesRead = fs.readSync(fd, chunk, 0, length, position);
-    const nextOffset = position + Math.max(0, bytesRead);
+    const chunks: Buffer[] = [];
+    for (let i = 0; i < maxChunks && position < stat.size; i += 1) {
+      const length = Math.min(chunkBytes, stat.size - position);
+      const chunk = Buffer.allocUnsafe(length);
+      const bytesRead = fs.readSync(fd, chunk, 0, length, position);
+      if (bytesRead <= 0) break;
+      chunks.push(bytesRead === length ? chunk : chunk.subarray(0, bytesRead));
+      position += bytesRead;
+    }
     return {
-      chunks: bytesRead > 0 ? [chunk.subarray(0, bytesRead)] : [],
-      cursor: { identity, offset: nextOffset },
-      hasMore: nextOffset < stat.size,
+      chunks,
+      cursor: { identity, offset: position },
+      hasMore: position < stat.size,
       missing: false,
     };
   } catch (err) {
@@ -146,6 +152,14 @@ export function readLogGrowth(
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
+}
+
+export function readLogGrowth(
+  file: string,
+  cursor: LogFileCursor,
+  chunkBytes = LOG_FOLLOW_CHUNK_BYTES,
+): LogGrowth {
+  return readLogGrowthBatch(file, cursor, chunkBytes, 1);
 }
 
 export function logTailCursor(file: string): LogFileCursor {
@@ -278,26 +292,20 @@ export function followLogFile(file: string, options: FollowLogOptions): Promise<
       }
       draining = true;
       try {
-        let chunksThisTurn = 0;
-        do {
-          queued = false;
-          let growth: LogGrowth;
-          try {
-            growth = readLogGrowth(file, cursor, chunkBytes);
-          } catch {
-            // Sharing violations and rotation races are transient for follow mode.
-            break;
-          }
-          cursor = growth.cursor;
-          if (stopped) break;
-          for (const chunk of growth.chunks) {
-            await options.onChunk(chunk);
-            if (stopped) break;
-          }
-          queued = !stopped && (queued || growth.hasMore);
-          chunksThisTurn += growth.chunks.length;
-          if (queued && chunksThisTurn >= 16) break;
-        } while (queued && !stopped);
+        queued = false;
+        let growth: LogGrowth;
+        try {
+          growth = readLogGrowthBatch(file, cursor, chunkBytes, 16);
+        } catch {
+          return;
+        }
+        cursor = growth.cursor;
+        if (stopped) return;
+        for (const chunk of growth.chunks) {
+          await options.onChunk(chunk);
+          if (stopped) return;
+        }
+        if (growth.hasMore) queued = true;
       } catch (err) {
         finish(err);
       } finally {

@@ -161,6 +161,8 @@ export async function acquireStateLock(
         0n,
       ) + 1n;
     await atomicWriteFile(candidate, JSON.stringify({ ticket: String(ticket), exe: record.exe }));
+    let nextWaitMs = Math.min(pollMs, 15);
+    const maxWaitMs = Math.max(pollMs, 100);
     for (;;) {
       const ahead = (await contenders(directory, identityCache, classify, classifyName)).some(
         (entry) =>
@@ -199,7 +201,8 @@ export async function acquireStateLock(
       }
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw lockError(file, "is busy", owner);
-      await new Promise((resolve) => setTimeout(resolve, Math.min(pollMs, remaining)));
+      await new Promise((resolve) => setTimeout(resolve, Math.min(nextWaitMs, remaining)));
+      nextWaitMs = Math.min(maxWaitMs, Math.round(nextWaitMs * 1.5));
     }
   } catch (error) {
     try {

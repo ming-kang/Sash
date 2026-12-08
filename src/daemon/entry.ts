@@ -2,7 +2,7 @@
 import "../node-version-guard.js";
 import { errorMessage } from "../error-utils.js";
 import { atomicWriteFileSync, durableRemoveFileSync } from "../fs-atomic.js";
-import { currentPackageRoot } from "../package-info.js";
+import { currentPackageRoot } from "../package-constants.js";
 import { type SashLayout, sashLayout } from "../paths.js";
 import { canonicalPath } from "../sash-installation.js";
 import { acquireStateLock } from "../state-lock.js";

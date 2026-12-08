@@ -1,7 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import type { CoreUpdateResponse } from "./contracts.js";
+
+export {
+  type CoreUpdateProgress,
+  type CoreUpdateProgressPrinter,
+  type CoreUpdateStage,
+  coreUpdateProgressText,
+  updateCoreWithProgress,
+  withCoreUpdateProgress,
+} from "./core-update-progress.js";
+
 import {
   assertCoreBinaryFile,
   currentCoreVersion,
@@ -16,6 +25,7 @@ import { errorMessage } from "./error-utils.js";
 import {
   atomicWriteFileSync,
   durableRemoveFileSync,
+  durableRename,
   durableRenameSync,
   pathEntryExists,
 } from "./fs-atomic.js";
@@ -23,31 +33,6 @@ import { releaseAssetDigest, selectReleaseAsset } from "./github.js";
 import type { ProxyFallbackListener } from "./http.js";
 import { isPlainObject } from "./json-shape.js";
 import type { SashLayout } from "./paths.js";
-import type { SashDaemonClient } from "./sash-client-node.js";
-
-export type CoreUpdateStage =
-  | "checking"
-  | "resolving"
-  | "downloading"
-  | "extracting"
-  | "validating"
-  | "waiting"
-  | "installing";
-export interface CoreUpdateProgress {
-  stage: CoreUpdateStage;
-  startedAt: string;
-  target: string | null;
-  downloading: boolean;
-  downloaded: number;
-  total: number | null;
-  note?: string;
-}
-
-export interface CoreUpdateProgressPrinter {
-  onProgress(progress: CoreUpdateProgress): void;
-  settle(): void;
-}
-
 export interface CoreUpdateTransaction {
   previous: InstallRecord | null;
   target: InstallRecord;
@@ -226,7 +211,7 @@ export async function waitForBinaryUnlocked(target: string, timeoutMs = 30_000):
 
   while (Date.now() < deadline) {
     try {
-      durableRenameSync(target, probe);
+      await durableRename(target, probe);
     } catch {
       await delay(waitMs);
       waitMs = Math.min(1000, Math.floor(waitMs * 1.5));
@@ -234,7 +219,7 @@ export async function waitForBinaryUnlocked(target: string, timeoutMs = 30_000):
     }
 
     try {
-      durableRenameSync(probe, target);
+      await durableRename(probe, target);
       return;
     } catch (secondError) {
       try {
@@ -280,8 +265,8 @@ export async function commitCoreUpdate(options: CoreUpdateOptions): Promise<Core
   try {
     writeCoreUpdateTransaction(layout, transaction);
     await waitForBinaryUnlocked(layout.coreExe);
-    if (previous) durableRenameSync(layout.coreExe, `${layout.coreExe}.bak`);
-    durableRenameSync(staged.exe, layout.coreExe);
+    if (previous) await durableRename(layout.coreExe, `${layout.coreExe}.bak`);
+    await durableRename(staged.exe, layout.coreExe);
     writeInstallRecord(transaction.target, layout);
     await runtime.startAndVerify();
     if (runtime.keepRunning) await runtime.applySystemProxy();
@@ -338,62 +323,4 @@ export async function checkCoreUpdate(
     );
   releaseAssetDigest(asset);
   return { current, target: tag, available: current !== tag, asset: asset.name };
-}
-
-const STAGE_TEXT: Record<CoreUpdateStage, string> = {
-  checking: "Checking Installation",
-  resolving: "Checking Release",
-  downloading: "Downloading",
-  extracting: "Extracting",
-  validating: "Checking Configuration",
-  waiting: "Waiting for Other Operations",
-  installing: "Installing and Checking Core",
-};
-
-export function coreUpdateProgressText(progress: CoreUpdateProgress): string {
-  const target = progress.target ? ` · ${progress.target}` : "";
-  const bytes = progress.downloading
-    ? ` · ${(progress.downloaded / 1048576).toFixed(1)}${progress.total ? ` / ${(progress.total / 1048576).toFixed(1)}` : ""} MiB`
-    : "";
-  const note = progress.note ? ` · ${progress.note}` : "";
-  return `${STAGE_TEXT[progress.stage]}${target}${bytes}${note}`;
-}
-
-export async function withCoreUpdateProgress<T>(
-  client: Pick<SashDaemonClient, "coreUpdateProgress">,
-  operation: Promise<T>,
-  onProgress: (progress: CoreUpdateProgress) => void,
-): Promise<T> {
-  const controller = new AbortController();
-  const watching = (async () => {
-    while (!controller.signal.aborted) {
-      try {
-        await delay(500, undefined, { signal: controller.signal });
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        throw error;
-      }
-      try {
-        const progress = await client.coreUpdateProgress();
-        if (!controller.signal.aborted && progress) onProgress(progress);
-      } catch {}
-    }
-  })();
-  try {
-    return await operation;
-  } finally {
-    controller.abort();
-    await watching;
-  }
-}
-
-export async function updateCoreWithProgress(
-  client: Pick<SashDaemonClient, "updateCore" | "coreUpdateProgress">,
-  version?: string,
-  printer?: CoreUpdateProgressPrinter,
-  signal?: AbortSignal,
-): Promise<CoreUpdateResponse> {
-  const operation = client.updateCore(version, { ...(signal ? { signal } : {}) });
-  if (!printer) return operation;
-  return withCoreUpdateProgress(client, operation, printer.onProgress);
 }

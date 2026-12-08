@@ -69,11 +69,14 @@ function sashDist(): TsdownPlugin {
   return {
     name: "sash-dist",
     generateBundle(_options, bundle) {
+      const allModuleIds = Object.values(bundle).flatMap((file) =>
+        file.type === "chunk" ? Object.keys(file.modules) : [],
+      );
       for (const file of Object.values(bundle)) {
         if (file.type !== "chunk" || !file.isEntry || !file.fileName.endsWith(".js"))
           continue;
         const base = file.fileName.replace(/\.js$/, "");
-        const notices = licenseDocument(bundledPackages(Object.keys(file.modules)));
+        const notices = licenseDocument(bundledPackages(allModuleIds));
         this.emitFile({
           type: "asset",
           fileName: `${base}.LICENSE.md`,
@@ -93,88 +96,48 @@ function sashDist(): TsdownPlugin {
   };
 }
 
-const entries = [
-  "cli.bundle:src/cli.ts",
-  "daemon-entry.bundle:src/daemon/entry.ts",
-  "autostart-entry.bundle:src/autostart/entry.ts",
-  "webui:src/webui.ts",
-  "profile-worker:src/profile-worker.ts",
-  "sash-installation:src/sash-installation.ts",
+const entries: Array<{ name: string; source: string; onlyBundle: string[] }> = [
+  {
+    name: "cli.bundle",
+    source: "src/cli.ts",
+    onlyBundle: ["commander", "pend", "semver", "undici", "yauzl"],
+  },
+  {
+    name: "daemon-entry.bundle",
+    source: "src/daemon/entry.ts",
+    onlyBundle: ["pend", "semver", "undici", "yaml", "yauzl", "zod"],
+  },
+  { name: "autostart-entry.bundle", source: "src/autostart/entry.ts", onlyBundle: [] },
+  { name: "webui", source: "src/webui.ts", onlyBundle: [] },
+  { name: "profile-worker", source: "src/profile-worker.ts", onlyBundle: ["yaml"] },
+  { name: "sash-installation", source: "src/sash-installation.ts", onlyBundle: [] },
 ];
 
-// Each entry is a self-contained single-input build: codeSplitting is only
-// allowed to be disabled that way, and per-entry license files need the
-// entry's own module list anyway.
-export default entries.map((spec) => {
-  const [name, source] = spec.split(":", 2);
+// Each entry is a self-contained single-input build so per-entry license files
+// reflect that entry's dependency graph; cli.bundle splits lazy command chunks
+// in dist/ so fast commands never parse doctor/update/profile dependencies.
+export default entries.map(({ name, source, onlyBundle }) => {
+  const splitCli = name === "cli.bundle";
   return defineConfig({
     entry: { [name]: source },
     platform: "node",
     format: "es",
     target: "node24",
     outDir: "dist",
-    minify: false,
+    minify: true,
     sourcemap: false,
     clean: false,
     bin: false,
     dts: false,
     checks: { bundlerTimings: false },
     deps: {
-      onlyBundle: [
-        "@fastify/ajv-compiler",
-        "@fastify/deepmerge",
-        "@fastify/error",
-        "@fastify/fast-json-stringify-compiler",
-        "@fastify/forwarded",
-        "@fastify/merge-json-schemas",
-        "@fastify/proxy-addr",
-        "@pinojs/redact",
-        "abstract-logging",
-        "ajv",
-        "ajv-formats",
-        "atomic-sleep",
-        "avvio",
-        "commander",
-        "cookie",
-        "dequal",
-        "fast-decode-uri-component",
-        "fast-deep-equal",
-        "fast-json-stringify",
-        "fast-querystring",
-        "fast-uri",
-        "fastify",
-        "fastq",
-        "find-my-way",
-        "ipaddr.js",
-        "json-schema-ref-resolver",
-        "json-schema-traverse",
-        "light-my-request",
-        "on-exit-leak-free",
-        "pend",
-        "pino",
-        "pino-std-serializers",
-        "process-warning",
-        "quick-format-unescaped",
-        "ret",
-        "reusify",
-        "rfdc",
-        "safe-regex2",
-        "safe-stable-stringify",
-        "secure-json-parse",
-        "semver",
-        "set-cookie-parser",
-        "sonic-boom",
-        "thread-stream",
-        "toad-cache",
-        "undici",
-        "yaml",
-        "yauzl",
-        "zod",
-      ],
+      onlyBundle,
     },
     banner: { js: REQUIRE_BANNER },
     outExtensions: () => ({ js: ".js" }),
-    outputOptions: { codeSplitting: false },
+    outputOptions: splitCli
+      ? { codeSplitting: true, chunkFileNames: "cli-[name]-[hash].js" }
+      : { codeSplitting: false },
     plugins: [sashDist()],
   });
 });

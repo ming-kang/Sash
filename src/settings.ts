@@ -1,11 +1,7 @@
 import crypto from "node:crypto";
 import { isPlainObject } from "./json-shape.js";
-import {
-  defaultTunSettings,
-  parseStoredTunSettings,
-  type TunSettings,
-  tunSettingsSchema,
-} from "./tun-settings.js";
+import { defaultTunSettings, type TunSettings } from "./tun-model.js";
+import { parseStoredTunSettings, validateTunSettings } from "./tun-parse.js";
 
 export interface SashSettings {
   mixedPort: number;
@@ -124,7 +120,7 @@ function parseSettings(value: unknown, strict: boolean): SashSettings {
     daemonPort: port("daemonPort"),
     daemonSecret: secret("daemonSecret"),
     systemProxy: boolean("systemProxy"),
-    tun: strict ? tunSettingsSchema.parse(value.tun) : parseStoredTunSettings(value.tun),
+    tun: strict ? validateTunSettings(value.tun) : parseStoredTunSettings(value.tun),
   };
   assertDistinctPorts(result.mixedPort, result.daemonPort, controller.port);
   return result;

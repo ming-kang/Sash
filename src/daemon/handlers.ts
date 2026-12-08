@@ -406,8 +406,11 @@ export async function updateProfile(
   return { status: 200, json: result };
 }
 
-export function readProfileContent(ctx: DaemonContext, req: DaemonRequest): RouteResponse {
-  return { status: 200, json: ctx.profiles.readContent(requiredParam(req, "id")) };
+export async function readProfileContent(
+  ctx: DaemonContext,
+  req: DaemonRequest,
+): Promise<RouteResponse> {
+  return { status: 200, json: await ctx.profiles.readContentAsync(requiredParam(req, "id")) };
 }
 
 export async function writeProfileContent(

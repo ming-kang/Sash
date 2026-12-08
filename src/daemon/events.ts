@@ -12,15 +12,16 @@ export function createEventObserver(context: () => DaemonContext) {
       nextAutostartInspection = Date.now() + 30_000;
       void ctx.autostart.inspect().catch(() => undefined);
     }
-    // The helper inspection behind this is cached inside TunService, so the
-    // 5s sampling is cheap; install/uninstall invalidates it immediately.
-    const tun = await ctx.tun.helperStatus().catch(() => undefined);
-    return { status: await readDaemonStatus(ctx), autostart: ctx.autostart.current(), tun };
+    const [tun, status] = await Promise.all([
+      ctx.tun.helperStatus().catch(() => undefined),
+      readDaemonStatus(ctx),
+    ]);
+    return { status, autostart: ctx.autostart.current(), tun };
   };
 }
 
 interface Subscriber {
-  send(event: DaemonEvent): void;
+  send(event: DaemonEvent, frame: string): void;
   close(): void;
   sequence: number;
 }
@@ -36,6 +37,7 @@ export class DaemonEvents {
   private sequence = 0;
   private lastText = "";
   private lastEvent: DaemonEvent | undefined;
+  private lastFrame = "";
 
   constructor(
     private readonly read: () => Promise<Pick<DaemonEvent, "status" | "autostart" | "tun">>,
@@ -48,7 +50,7 @@ export class DaemonEvents {
 
   subscribe(send: Subscriber["send"], close: Subscriber["close"]): () => void {
     if (this.closed) throw new Error("Daemon events are closed");
-    const subscriber = { send, close, sequence: -1 };
+    const subscriber: Subscriber = { send, close, sequence: -1 };
     this.subscribers.add(subscriber);
     this.sampleTimer ??= setInterval(() => this.schedule(), this.sampleMs);
     this.sampleTimer.unref();
@@ -86,19 +88,20 @@ export class DaemonEvents {
       const text = JSON.stringify(snapshot);
       if (dirty || text !== this.lastText || !this.lastEvent) {
         this.lastText = text;
-        this.lastEvent = { schemaVersion: 1, sequence: ++this.sequence, ...snapshot };
+        const sequence = ++this.sequence;
+        this.lastEvent = { schemaVersion: 1, sequence, ...snapshot };
+        this.lastFrame = `event: status\ndata: {"schemaVersion":1,"sequence":${sequence},${text.slice(1)}\n\n`;
       }
       for (const subscriber of this.subscribers) {
         if (subscriber.sequence === this.lastEvent.sequence) continue;
         subscriber.sequence = this.lastEvent.sequence;
         try {
-          subscriber.send(this.lastEvent);
+          subscriber.send(this.lastEvent, this.lastFrame);
         } catch {
           subscriber.close();
         }
       }
     } catch {
-      // Clients reconnect and obtain a fresh complete snapshot after an observation fails.
       for (const subscriber of this.subscribers) subscriber.close();
     } finally {
       this.reading = false;
@@ -113,6 +116,7 @@ export class DaemonEvents {
     this.notifyTimer = undefined;
     this.lastText = "";
     this.lastEvent = undefined;
+    this.lastFrame = "";
   }
 
   close(): void {
@@ -121,6 +125,26 @@ export class DaemonEvents {
     for (const subscriber of this.subscribers) subscriber.close();
     this.subscribers.clear();
   }
+}
+
+const heartbeatClients = new Set<() => void>();
+let sharedHeartbeat: ReturnType<typeof setInterval> | undefined;
+
+function registerHeartbeat(beat: () => void): () => void {
+  heartbeatClients.add(beat);
+  if (!sharedHeartbeat) {
+    sharedHeartbeat = setInterval(() => {
+      for (const client of heartbeatClients) client();
+    }, 10_000);
+    sharedHeartbeat.unref();
+  }
+  return () => {
+    heartbeatClients.delete(beat);
+    if (heartbeatClients.size === 0 && sharedHeartbeat) {
+      clearInterval(sharedHeartbeat);
+      sharedHeartbeat = undefined;
+    }
+  };
 }
 
 export function streamDaemonEvents(
@@ -157,17 +181,16 @@ export function streamDaemonEvents(
   };
   res.on("drain", onDrain);
   const unsubscribe = ctx.events.subscribe(
-    (event) => send(`event: status\ndata: ${JSON.stringify(event)}\n\n`),
+    (_event, frame) => send(frame),
     () => res.destroy(),
   );
-  const heartbeat = setInterval(() => {
+  const unregisterHeartbeat = registerHeartbeat(() => {
     if (!blocked) send(": heartbeat\n\n");
-  }, 10_000);
-  heartbeat.unref();
+  });
   res.once("close", () => {
     disposed = true;
     pending = undefined;
-    clearInterval(heartbeat);
+    unregisterHeartbeat();
     res.off("drain", onDrain);
     unsubscribe();
   });

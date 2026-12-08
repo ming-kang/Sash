@@ -5,13 +5,18 @@ import { publicSettings } from "../settings.js";
 import type { SystemProxyState } from "../sysproxy/types.js";
 import type { DaemonContext } from "./context.js";
 
-export async function readDaemonStatus(
-  ctx: DaemonContext,
-  freshProxy = false,
-): Promise<DaemonStatus> {
+const inflightStatus = new WeakMap<DaemonContext, Promise<DaemonStatus>>();
+
+async function computeDaemonStatus(ctx: DaemonContext, freshProxy: boolean): Promise<DaemonStatus> {
   const ownership = ctx.supervisor.ownedCoreSnapshot();
-  const runtimeCore = await ctx.supervisor.status();
-  const installedVersion = currentCoreVersion(ctx.layout);
+  const [runtimeCore, proxyResult] = await Promise.all([
+    ctx.supervisor.status(),
+    ctx.systemProxy.inspect(freshProxy).then(
+      (inspection) => ({ ok: true as const, inspection }),
+      (err: unknown) => ({ ok: false as const, error: errorMessage(err) }),
+    ),
+  ]);
+  const installedVersion = runtimeCore.version ? undefined : currentCoreVersion(ctx.layout);
   let core =
     runtimeCore.version || !installedVersion
       ? runtimeCore
@@ -21,15 +26,14 @@ export async function readDaemonStatus(
   let proxyAppliedKnown = false;
   let proxyStateKnown = false;
   let proxyQueryError: string | undefined;
-  try {
-    const inspection = await ctx.systemProxy.inspect(freshProxy);
-    proxyApplied = inspection.applied;
-    proxyAppliedKnown = inspection.appliedKnown;
-    proxyStateKnown = inspection.stateKnown;
-    actualProxy = inspection.state;
-    proxyQueryError = inspection.queryError;
-  } catch (err) {
-    proxyQueryError = errorMessage(err);
+  if (proxyResult.ok) {
+    proxyApplied = proxyResult.inspection.applied;
+    proxyAppliedKnown = proxyResult.inspection.appliedKnown;
+    proxyStateKnown = proxyResult.inspection.stateKnown;
+    actualProxy = proxyResult.inspection.state;
+    proxyQueryError = proxyResult.inspection.queryError;
+  } else {
+    proxyQueryError = proxyResult.error;
   }
   const committedSettings = ctx.settings.committed();
   const activeProfile = ctx.profiles.active();
@@ -104,4 +108,15 @@ export async function readDaemonStatus(
     };
   }
   return status;
+}
+
+export function readDaemonStatus(ctx: DaemonContext, freshProxy = false): Promise<DaemonStatus> {
+  if (freshProxy) return computeDaemonStatus(ctx, true);
+  const existing = inflightStatus.get(ctx);
+  if (existing) return existing;
+  const promise = computeDaemonStatus(ctx, false).finally(() => {
+    if (inflightStatus.get(ctx) === promise) inflightStatus.delete(ctx);
+  });
+  inflightStatus.set(ctx, promise);
+  return promise;
 }

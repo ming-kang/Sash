@@ -2,18 +2,19 @@ import fs from "node:fs";
 import path from "node:path";
 import semver from "semver";
 import { isPlainObject } from "./json-shape.js";
+import { currentPackageRoot, SASH_PACKAGE_NAME } from "./package-constants.js";
 
-export const SASH_PACKAGE_NAME = "@astralyn/sash";
-export const SASH_CLI_ENTRY = "dist/cli.js";
+export {
+  currentPackageRoot,
+  readSashPackageVersion,
+  SASH_CLI_ENTRY,
+  SASH_PACKAGE_NAME,
+} from "./package-constants.js";
 
 export interface SashPackageInfo {
   name: typeof SASH_PACKAGE_NAME;
   version: string;
   nodeRange: string;
-}
-
-export function currentPackageRoot(): string {
-  return path.resolve(import.meta.dirname, "..");
 }
 
 export function exactSashVersion(value: unknown): string {

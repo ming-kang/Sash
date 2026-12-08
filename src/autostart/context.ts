@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { currentPackageRoot } from "../package-info.js";
+import { currentPackageRoot } from "../package-constants.js";
 import { type SashLayout, sashLayout } from "../paths.js";
 import { buildSanitizedEnv } from "../process.js";
 import type { RegisteredAutostartState } from "./contract.js";

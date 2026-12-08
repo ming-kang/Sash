@@ -10,11 +10,7 @@ import type { ProfileMeta, ProfilesIndex } from "./profiles.js";
 import type { PublicSashSettings } from "./settings.js";
 import type { CoreState } from "./supervisor.js";
 import type { SystemProxyState } from "./sysproxy/types.js";
-import {
-  sameEffectiveTunSettings,
-  type TunSettings,
-  type TunSettingsPatch,
-} from "./tun-settings.js";
+import { sameEffectiveTunSettings, type TunSettings, type TunSettingsPatch } from "./tun-model.js";
 
 export type { ProfileMeta, ProfilesIndex };
 

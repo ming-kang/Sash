@@ -162,19 +162,36 @@ export class SystemProxyManager implements SystemProxyController {
   }
 
   release(): Promise<void> {
-    return this.enqueue(() =>
-      withStateLock(
+    if (this.backend.supported === false) return Promise.resolve();
+    return this.enqueue(() => {
+      if (!fs.existsSync(this.layout.systemProxyStateFile)) {
+        this.inspectionCache = undefined;
+        return Promise.resolve();
+      }
+      return withStateLock(
         this.operationLockFile,
         { purpose: "restore system proxy", timeoutMs: 30_000 },
         () => {
           this.inspectionCache = undefined;
           return this.recoverUnlocked();
         },
-      ),
-    );
+      );
+    });
   }
 
   inspect(fresh = false): Promise<SystemProxyInspection> {
+    if (this.backend.supported === false) {
+      return Promise.resolve({
+        applied: false,
+        appliedKnown: true,
+        stateKnown: true,
+        state: {
+          supported: false,
+          enabled: false,
+          details: "System proxy integration is not available on this platform",
+        },
+      });
+    }
     return this.enqueue(async () => {
       if (!fresh && this.inspectionCache && this.inspectionCache.expiresAt > Date.now()) {
         return this.inspectionCache.inspection;
@@ -332,6 +349,15 @@ export class SystemProxyManager implements SystemProxyController {
         this.snapshot.equivalent(previous.target, desiredTarget) &&
         this.snapshot.equivalent(current, previous.target)
       ) {
+        this.inspectionCache = {
+          expiresAt: Date.now() + SYSTEM_PROXY_INSPECTION_TTL_MS,
+          inspection: {
+            applied: true,
+            state: this.snapshot.state(current),
+            appliedKnown: true,
+            stateKnown: true,
+          },
+        };
         return;
       }
       await this.restoreJournal(previous);
@@ -371,6 +397,15 @@ export class SystemProxyManager implements SystemProxyController {
       const applied: SystemProxyJournal = { ...prepared, phase: "applied" };
       this.writeJournal(applied);
       activeJournal = applied;
+      this.inspectionCache = {
+        expiresAt: Date.now() + SYSTEM_PROXY_INSPECTION_TTL_MS,
+        inspection: {
+          applied: true,
+          state: this.snapshot.state(current),
+          appliedKnown: true,
+          stateKnown: true,
+        },
+      };
     } catch (err) {
       try {
         await this.restoreJournal(activeJournal);

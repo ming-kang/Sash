@@ -7,8 +7,21 @@ import { Agent, EnvHttpProxyAgent, ProxyAgent, request } from "undici";
  * followed: callers receive every 3xx.
  */
 
-export const USER_AGENT = "sash-cli (https://github.com/ming-kang/Sash)";
-export const ERROR_BODY_LIMIT = 32 * 1024;
+import {
+  ERROR_BODY_LIMIT,
+  isRequestDeadlineError,
+  positiveTimeout,
+  RequestDeadlineError,
+  USER_AGENT,
+} from "./http-errors.js";
+
+export {
+  ERROR_BODY_LIMIT,
+  isRequestDeadlineError,
+  positiveTimeout,
+  RequestDeadlineError,
+  USER_AGENT,
+};
 
 let baseProxyDispatcher: Dispatcher | undefined;
 let baseDirectDispatcher: Dispatcher | undefined;
@@ -48,9 +61,19 @@ export function directDispatcherForLoopback(): Dispatcher {
   return getBaseDirectDispatcher();
 }
 
+const MAX_URI_PROXY_DISPATCHERS = 16;
+
 export function proxyDispatcherFor(uri: string): Dispatcher {
   const cached = uriProxyDispatchers.get(uri);
   if (cached) return cached;
+  if (uriProxyDispatchers.size >= MAX_URI_PROXY_DISPATCHERS) {
+    const oldestKey = uriProxyDispatchers.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldest = uriProxyDispatchers.get(oldestKey);
+      uriProxyDispatchers.delete(oldestKey);
+      void oldest?.close();
+    }
+  }
   const dispatcher = new ProxyAgent({ uri, allowH2: false });
   uriProxyDispatchers.set(uri, dispatcher);
   return dispatcher;
@@ -254,29 +277,6 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export function positiveTimeout(value: number | undefined, fallback: number, name: string): number {
-  const resolved = value ?? fallback;
-  if (!Number.isSafeInteger(resolved) || resolved <= 0) {
-    throw new Error(`${name} must be a positive integer`);
-  }
-  return resolved;
-}
-
-/**
- * A request that outlived its budget; it says nothing about the outcome. A Core
- * reload only answers once it has applied, so callers must treat this as unknown.
- */
-export class RequestDeadlineError extends Error {
-  constructor(readonly deadlineMs: number) {
-    super(`HTTP request deadline exceeded after ${deadlineMs}ms`);
-    this.name = "RequestDeadlineError";
-  }
-}
-
-export function isRequestDeadlineError(error: unknown): error is RequestDeadlineError {
-  return error instanceof RequestDeadlineError;
-}
-
 function defaultAttempts(method: string): number {
   return RETRYABLE_METHODS.has(method.toUpperCase()) ? 4 : 1;
 }
@@ -338,7 +338,7 @@ export async function fetchWithRetry(url: string, opts: FetchOptions = {}): Prom
           let total = 0;
           try {
             for await (const chunk of body) {
-              const data = Buffer.from(chunk);
+              const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
               total += data.length;
               if (total > maxBytes) {
                 body.destroy();
@@ -346,7 +346,7 @@ export async function fetchWithRetry(url: string, opts: FetchOptions = {}): Prom
               }
               chunks.push(data);
             }
-            return Buffer.concat(chunks, total);
+            return chunks.length === 1 && chunks[0] ? chunks[0] : Buffer.concat(chunks, total);
           } finally {
             clearDeadline();
           }

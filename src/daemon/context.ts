@@ -50,7 +50,6 @@ export class DaemonGate {
     } finally {
       this.liveMutations.delete(pending);
       finish();
-      this.changed();
     }
   }
 

@@ -11,25 +11,44 @@ function secretsEqual(actual: string, expected: string): boolean {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+const LOOPBACK_HOST_FAST = /^(127\.0\.0\.1|localhost|\[::1\])(?::(\d{1,5}))?$/i;
+
 function isLoopbackHostname(hostname: string): boolean {
   const normalized = hostname.toLowerCase();
   return normalized === "127.0.0.1" || normalized === "localhost" || normalized === "[::1]";
 }
 
-export function isLoopbackHostHeader(value: string | undefined): boolean {
-  if (!value) return false;
+export function parseLoopbackHost(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const match = LOOPBACK_HOST_FAST.exec(value);
+  if (match?.[1]) {
+    const host = match[1].toLowerCase();
+    const rawPort = match[2];
+    if (rawPort === undefined) return host;
+    const port = Number(rawPort);
+    if (port < 1 || port > 65_535) return undefined;
+    return port === 80 ? host : `${host}:${port}`;
+  }
   try {
-    return isLoopbackHostname(new URL(`http://${value}`).hostname);
+    const parsed = new URL(`http://${value}`);
+    return isLoopbackHostname(parsed.hostname) ? parsed.host : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
+export function isLoopbackHostHeader(value: string | undefined): boolean {
+  return parseLoopbackHost(value) !== undefined;
+}
+
 export function isLoopbackOriginHeader(value: string | undefined): boolean {
-  // Same-origin browser GETs and non-browser CLI clients do not send an Origin
-  // header, so a missing Origin passes this boundary; control routes still
-  // require the CLI bearer or a same-origin dashboard request.
+  // Missing Origin passes this boundary because same-origin GETs and CLI calls omit it;
+  // control routes still require a bearer or same-origin evidence.
   if (!value) return true;
+  if (value.startsWith("http://") && !value.includes("/", 7)) {
+    const hostPart = value.slice(7);
+    if (LOOPBACK_HOST_FAST.test(hostPart)) return parseLoopbackHost(hostPart) !== undefined;
+  }
   try {
     return isLoopbackHostname(new URL(value).hostname);
   } catch {
@@ -41,22 +60,15 @@ export function isControlMutation(method: string): boolean {
   return method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
 }
 
-/**
- * The dashboard is trusted by where it is served from, not by a credential: any
- * page loaded from this Sash's own origin may control it. Browsers stamp every
- * request with provenance a page cannot forge — Origin on state-changing
- * requests and WebSocket handshakes, Sec-Fetch-Site on the rest — so pages on
- * other sites, and on other loopback ports, are refused. Local processes can
- * send either header; they are inside the trust boundary.
- */
-export function isSameOriginBrowserRequest(req: IncomingMessage): boolean {
-  const host = firstHeader(req.headers.host);
-  if (!isLoopbackHostHeader(host)) return false;
+export function isSameOriginBrowserRequest(req: IncomingMessage, canonicalHost?: string): boolean {
+  const resolvedHost = canonicalHost ?? parseLoopbackHost(firstHeader(req.headers.host));
+  if (!resolvedHost) return false;
   const origin = firstHeader(req.headers.origin);
   if (origin) {
+    if (origin === `http://${resolvedHost}`) return true;
     try {
       const url = new URL(origin);
-      return url.protocol === "http:" && url.host === new URL(`http://${host}`).host;
+      return url.protocol === "http:" && url.host === resolvedHost;
     } catch {
       return false;
     }
@@ -64,10 +76,18 @@ export function isSameOriginBrowserRequest(req: IncomingMessage): boolean {
   return firstHeader(req.headers["sec-fetch-site"]).trim().toLowerCase() === "same-origin";
 }
 
-/** An explicit bearer must be the daemon secret; without one, only the dashboard's own origin is admitted. */
-export function isControlRequestAuthorized(req: IncomingMessage, daemonSecret: string): boolean {
+export function isControlRequestAuthorized(
+  req: IncomingMessage,
+  daemonSecret: string,
+  canonicalHost?: string,
+): boolean {
   const authorization = firstHeader(req.headers.authorization);
-  const bearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? "";
-  if (bearer) return Boolean(daemonSecret) && secretsEqual(bearer, daemonSecret);
-  return isSameOriginBrowserRequest(req);
+  if (authorization.length > 7 && authorization.slice(0, 6).toLowerCase() === "bearer") {
+    const rest = authorization.slice(6);
+    if (rest[0] === " " || rest[0] === "\t") {
+      const bearer = rest.trim();
+      if (bearer) return Boolean(daemonSecret) && secretsEqual(bearer, daemonSecret);
+    }
+  }
+  return isSameOriginBrowserRequest(req, canonicalHost);
 }

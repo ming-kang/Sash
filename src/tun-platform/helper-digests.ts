@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { currentPackageRoot } from "../package-info.js";
+import { currentPackageRoot } from "../package-constants.js";
 
 /**
  * Packaged TUN helper metadata: the SHA-256 digests of the exact helper

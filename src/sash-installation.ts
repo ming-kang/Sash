@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { errorMessage } from "./error-utils.js";
-import { currentPackageRoot, SASH_CLI_ENTRY } from "./package-info.js";
+import { currentPackageRoot, SASH_CLI_ENTRY } from "./package-constants.js";
 
 export interface NpmInstallation {
   kind: "npm-global";

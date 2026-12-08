@@ -169,12 +169,12 @@ async function captureService(
 
 async function captureMacosSnapshot(): Promise<SystemProxySnapshot> {
   const services: MacosServices = {};
-  const { byName } = await serviceIdMap();
-  for (const service of await activeNetworkServices()) {
-    const captured = await captureService(service);
+  const [{ byName }, activeServices] = await Promise.all([serviceIdMap(), activeNetworkServices()]);
+  const capturedServices = await Promise.all(
+    activeServices.map(async (service) => ({ service, captured: await captureService(service) })),
+  );
+  for (const { service, captured } of capturedServices) {
     if (captured) {
-      // UUID key when resolvable; the name itself is a last-resort key for
-      // services absent from preferences.plist (restore still best-effort).
       const key = byName.get(service) ?? service;
       services[key] = { ...captured, serviceName: service };
     }

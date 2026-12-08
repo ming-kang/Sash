@@ -12,12 +12,13 @@ import { pathEntryExists } from "./fs-atomic.js";
 import { type DownloadTransport, fetchWithRetry } from "./http.js";
 import { currentPackageRoot, readSashPackageInfo, supportsNode } from "./package-info.js";
 import { type SashLayout, sashLayout } from "./paths.js";
+import { createDaemonClient } from "./sash-client-node.js";
 import { inspectInstallation } from "./sash-installation.js";
 import { DEFAULT_SETTINGS, parseControllerAddress } from "./settings.js";
 import {
   autostartPresentation,
   type CliRuntimeStatus,
-  collectRuntimeStatus,
+  collectRuntimeStatusDetailed,
   describeDownloadTransport,
   type StatusObservationContext,
   type StatusObservationDependencies,
@@ -86,6 +87,7 @@ const NETWORK_PROBE_TIMEOUT_MS = 15_000;
 async function probeHttpReachability(url: string, proxyUri?: string): Promise<boolean> {
   try {
     const res = await fetchWithRetry(url, {
+      method: "HEAD",
       attempts: 1,
       deadlineMs: NETWORK_PROBE_TIMEOUT_MS,
       ...(proxyUri !== undefined ? { proxyUri } : {}),
@@ -340,13 +342,26 @@ export async function tunNetworkChecks(
 
 async function tunChecks(
   context: StatusObservationContext,
+  observed: {
+    daemonPort?: number;
+    daemonStatus?: DaemonStatus;
+    mockedStatus?: boolean;
+  },
   inspectNetwork: typeof inspectTunNetwork = inspectTunNetwork,
 ): Promise<DoctorCheck[]> {
   try {
-    const owner = await resolveDaemonSession(context);
-    if (owner.kind !== "daemon")
-      return [check("tun-helper", "info", "TUN helper status unavailable while Sash is stopped")];
-    const [helper, status] = await Promise.all([owner.client.tunHelper(), owner.client.status()]);
+    let helper: TunHelperStatus;
+    let status: DaemonStatus;
+    if (!observed.mockedStatus && observed.daemonPort && observed.daemonStatus) {
+      const client = createDaemonClient(observed.daemonPort, context.settings.daemonSecret);
+      helper = await client.tunHelper();
+      status = observed.daemonStatus;
+    } else {
+      const owner = await resolveDaemonSession(context);
+      if (owner.kind !== "daemon")
+        return [check("tun-helper", "info", "TUN helper status unavailable while Sash is stopped")];
+      [helper, status] = await Promise.all([owner.client.tunHelper(), owner.client.status()]);
+    }
     const checks = [tunHelperCheck(helper, context.settings.tun.enable)];
     const guard = tunGuardCheck(status.tunGuard, context.settings.tun.enable);
     if (guard) checks.push(guard);
@@ -416,7 +431,10 @@ async function runtimeChecks(
   state: SashState | undefined,
 ): Promise<{ checks: DoctorCheck[]; runtime?: CliRuntimeStatus }> {
   try {
-    const runtime = await collectRuntimeStatus(context, options.status);
+    const { runtime, daemonState, daemonStatus } = await collectRuntimeStatusDetailed(
+      context,
+      options.status,
+    );
     const checks: DoctorCheck[] = [
       check(
         "runtime",
@@ -468,7 +486,17 @@ async function runtimeChecks(
       ),
     );
     if (context.settings.tun.enable || runtime.daemon.state === "healthy") {
-      checks.push(...(await tunChecks(context, options.inspectTunNetwork)));
+      checks.push(
+        ...(await tunChecks(
+          context,
+          {
+            daemonPort: daemonState.kind === "healthy" ? daemonState.port : undefined,
+            daemonStatus,
+            mockedStatus: options.status?.evaluateDaemon !== undefined,
+          },
+          options.inspectTunNetwork,
+        )),
+      );
     }
     checks.push(...autostartChecks(runtime, context.layout));
     return { checks, runtime };
@@ -624,6 +652,10 @@ export async function diagnoseSash(options: DiagnoseOptions = {}): Promise<Docto
   const manifest = manifestChecks(layout);
   checks.push(...manifest.checks, coreInstallCheck(layout), geodataCheck(layout));
 
+  const connectionsPromise = proxyConnectionsCheck(
+    options.inspectProxyConnections ?? inspectWindowsProxyConnections,
+  );
+
   if (manifest.stateValid) {
     const context: StatusObservationContext = {
       layout,
@@ -637,22 +669,19 @@ export async function diagnoseSash(options: DiagnoseOptions = {}): Promise<Docto
     );
     checks.push(...observed);
     const transport = runtime?.downloadTransport;
-    const [network, connections] = await Promise.all([
+    const shouldCheckPorts = Boolean(manifest.state || !runtime?.daemon.running);
+    const [network, ports, connections] = await Promise.all([
       networkCheck(transport, options.probeReachability),
-      proxyConnectionsCheck(options.inspectProxyConnections ?? inspectWindowsProxyConnections),
+      shouldCheckPorts
+        ? portChecks(context, runtime, options.inspectPort ?? inspectListenerPort)
+        : Promise.resolve([]),
+      connectionsPromise,
     ]);
-    checks.push(network);
-    if (manifest.state || !runtime?.daemon.running) {
-      checks.push(
-        ...(await portChecks(context, runtime, options.inspectPort ?? inspectListenerPort)),
-      );
-    }
+    checks.push(network, ...ports);
     if (connections) checks.push(connections);
   } else {
     checks.push(check("runtime", "warning", "Runtime and port checks require a readable manifest"));
-    const connections = await proxyConnectionsCheck(
-      options.inspectProxyConnections ?? inspectWindowsProxyConnections,
-    );
+    const connections = await connectionsPromise;
     if (connections) checks.push(connections);
   }
 

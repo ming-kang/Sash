@@ -247,9 +247,13 @@ export function windowsTunPlatform(deps: WindowsTunPlatformDeps = {}): TunPlatfo
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "EACCES" || code === "EPERM")
         return { state: "stale", detail: "the TUN service belongs to another Windows account" };
-      if (await registered(HELPER_SERVICE))
+      const [helperExists, legacyExists] = await Promise.all([
+        registered(HELPER_SERVICE),
+        registered(LEGACY_SERVICE),
+      ]);
+      if (helperExists)
         return { state: "stale", detail: "the TUN service is installed but not running" };
-      if (await registered(LEGACY_SERVICE))
+      if (legacyExists)
         return { state: "stale", detail: "the TUN helper from Sash 0.7.0 must be replaced" };
       return { state: "missing" };
     }

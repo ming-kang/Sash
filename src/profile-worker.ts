@@ -4,21 +4,27 @@ import {
   countProxies,
   type GeneratedConfig,
   type GeoxMirrorSet,
-  renderConfig,
-} from "./mihomo-config.js";
+  parseProfileText,
+  renderConfigWithDocument,
+} from "./mihomo-yaml.js";
 import type { ProfileSummary, ProfileWork, ProfileWorkReply } from "./profile-work.js";
-import { parseProfileText } from "./profiles.js";
+
+let cachedText: string | undefined;
+let cachedDocument: Record<string, unknown> | undefined;
+let cachedRenderedYaml: string | undefined;
+let cachedRenderedMerged: Record<string, unknown> | undefined;
 
 function applyGeoxUrls(generated: GeneratedConfig, mirrors: GeoxMirrorSet): GeneratedConfig {
-  const prepared = YAML.parse(generated.yaml) as Record<string, unknown>;
+  const prepared =
+    cachedRenderedMerged && cachedRenderedYaml === generated.yaml
+      ? cachedRenderedMerged
+      : (YAML.parse(generated.yaml) as Record<string, unknown>);
   return {
     ...generated,
     yaml: YAML.stringify({ ...prepared, "geox-url": { ...mirrors } }, { indent: 2 }),
   };
 }
 
-let cachedText: string | undefined;
-let cachedDocument: Record<string, unknown> | undefined;
 parentPort?.on("message", (work: ProfileWork) => {
   try {
     let value: ProfileSummary | GeneratedConfig;
@@ -29,10 +35,14 @@ parentPort?.on("message", (work: ProfileWork) => {
         cachedDocument = parseProfileText(work.text);
         cachedText = work.text;
       }
-      value =
-        work.kind === "render"
-          ? renderConfig(cachedDocument, work.settings, "subscription")
-          : { proxyCount: countProxies(cachedDocument) };
+      if (work.kind === "render") {
+        const rendered = renderConfigWithDocument(cachedDocument, work.settings, "subscription");
+        cachedRenderedYaml = rendered.generated.yaml;
+        cachedRenderedMerged = rendered.merged;
+        value = rendered.generated;
+      } else {
+        value = { proxyCount: countProxies(cachedDocument) };
+      }
     }
     parentPort?.postMessage({ id: work.id, value } satisfies ProfileWorkReply);
   } catch (error) {

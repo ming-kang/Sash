@@ -129,26 +129,26 @@ export class CoreSupervisor {
     }
   }
 
-  /**
-   * Poll the controller until it reports a version or the startup deadline
-   * passes; checkAlive throws the path-specific error when the Core is gone.
-   */
   private async waitControllerHealthy(
     api: { version(options?: { deadlineMs?: number; attempts?: number }): Promise<string> },
     checkAlive: () => Promise<void>,
   ): Promise<string> {
+    const pollIntervalsMs = [50, 75, 100, 150, 200] as const;
     const deadline = Date.now() + this.waitHealthyMs;
+    let attempt = 0;
     while (Date.now() < deadline) {
       await checkAlive();
       let version: string | undefined;
       try {
-        version = await api.version();
+        version = await api.version({ attempts: 1, deadlineMs: 1000 });
       } catch {}
       if (version !== undefined) {
         await checkAlive();
         return version;
       }
-      await sleep(250);
+      const waitMs = pollIntervalsMs[Math.min(attempt, pollIntervalsMs.length - 1)] ?? 200;
+      attempt += 1;
+      await sleep(waitMs);
     }
     throw new Error(
       `Core started but external-controller did not become healthy within ${this.waitHealthyMs}ms.`,

@@ -13,7 +13,7 @@ import {
 import { type ErrorPresentation, errorDetail } from "./error-utils.js";
 import type { DownloadTransport } from "./http.js";
 import type { SashLayout } from "./paths.js";
-import { getActiveProfile } from "./profiles.js";
+import { getActiveProfile } from "./profile-index.js";
 import { createDaemonClient } from "./sash-client-node.js";
 import type { SashSettings } from "./settings.js";
 import type { StatusDelayObservation } from "./status-delay.js";
@@ -393,23 +393,37 @@ export function cliStatusFromDaemonStatus(
   });
 }
 
-export async function collectRuntimeStatus(
+export interface DetailedRuntimeStatus {
+  runtime: CliRuntimeStatus;
+  daemonState: DaemonRunningInfo;
+  daemonStatus?: DaemonStatus;
+}
+
+export async function collectRuntimeStatusDetailed(
   context: StatusObservationContext,
   dependencies: StatusObservationDependencies = {},
-): Promise<CliRuntimeStatus> {
+): Promise<DetailedRuntimeStatus> {
   const observer = statusObserver(dependencies);
   const daemonState = await observer.evaluateDaemon(context);
   let daemon = daemonObservation(context, daemonState);
   let status: DaemonStatus | undefined;
+  let daemonAutostart: AutostartStatus | undefined;
   const errors: string[] = [];
   if (daemonState.kind === "healthy") {
-    try {
-      status = await observer.queryDaemonStatus(context, daemonState);
+    const [statusResult, autostartResult] = await Promise.allSettled([
+      observer.queryDaemonStatus(context, daemonState),
+      observer.queryDaemonAutostart(context, daemonState),
+    ]);
+    if (statusResult.status === "fulfilled") {
+      status = statusResult.value;
       daemon = onlineDaemonObservation(context, status, daemonState);
-    } catch (err) {
+      if (autostartResult.status === "fulfilled") {
+        daemonAutostart = autostartResult.value;
+      }
+    } else {
       status = undefined;
       daemon = { ...daemon, state: "unhealthy", healthy: false };
-      addError(errors, `local API request failed: ${errorText(err)}`);
+      addError(errors, `local API request failed: ${errorText(statusResult.reason)}`);
     }
   } else if (daemonState.running) {
     addError(errors, "the local API is unreachable");
@@ -417,13 +431,11 @@ export async function collectRuntimeStatus(
 
   const [proxy, autostart] = await Promise.all([
     observeSystemProxy(context, observer, status?.systemProxy, daemon.running ? null : false),
-    observeAutostart(
-      context,
-      observer,
-      status && daemonState.kind === "healthy" ? daemonState : undefined,
-    ),
+    daemonAutostart !== undefined
+      ? Promise.resolve(daemonAutostart)
+      : observeAutostart(context, observer, undefined),
   ]);
-  return projectRuntimeStatus(context, {
+  const runtime = projectRuntimeStatus(context, {
     daemon,
     status,
     proxy,
@@ -432,6 +444,14 @@ export async function collectRuntimeStatus(
     ...readLocalStatusFacts(context, observer),
     errors,
   });
+  return { runtime, daemonState, ...(status ? { daemonStatus: status } : {}) };
+}
+
+export async function collectRuntimeStatus(
+  context: StatusObservationContext,
+  dependencies: StatusObservationDependencies = {},
+): Promise<CliRuntimeStatus> {
+  return (await collectRuntimeStatusDetailed(context, dependencies)).runtime;
 }
 
 export type StatusHeadline = { level: "info" | "ok" | "warn"; text: string };

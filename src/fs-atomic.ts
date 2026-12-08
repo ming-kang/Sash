@@ -179,6 +179,14 @@ async function syncDirectory(dir: string): Promise<void> {
   }
 }
 
+export async function durableRename(from: string, to: string): Promise<void> {
+  await retryFileOperation(() => fs.promises.rename(from, to));
+  const sourceDir = path.dirname(from);
+  const destinationDir = path.dirname(to);
+  await syncDirectory(destinationDir);
+  if (sourceDir !== destinationDir) await syncDirectory(sourceDir);
+}
+
 export async function durableRemoveFile(target: string): Promise<void> {
   try {
     await retryFileOperation(() => fs.promises.unlink(target));

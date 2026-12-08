@@ -7,7 +7,7 @@ import {
 } from "../daemon-session.js";
 import { withErrorPresentation } from "../error-utils.js";
 import { log } from "../log.js";
-import { getActiveProfile, type ProfileMeta, type ProfilesIndex } from "../profiles.js";
+import { getActiveProfile, type ProfileMeta, type ProfilesIndex } from "../profile-index.js";
 import { runtimeContext } from "./shared.js";
 
 function updateTargetConflictError(): Error {
@@ -183,11 +183,16 @@ export async function runProfileUpdate(
     options.json,
     async () => {
       if (options.all && reference !== undefined) throw updateTargetConflictError();
-      const index = options.all ? null : await profiles().list();
-      const target = index === null ? null : resolveProfileReference(index, reference);
-      const result = await profiles().update(reference, options.all);
-      if ("failed" in result && result.failed.length) process.exitCode = 1;
-      return { result, selected: target !== null && target.id === index?.activeId };
+      const { client } = await ensureDaemonSession(runtimeContext());
+      if (options.all) {
+        const result = await client.updateAllProfiles();
+        if (result.failed.length) process.exitCode = 1;
+        return { result, selected: false };
+      }
+      const index = await client.listProfiles();
+      const target = resolveProfileReference(index, reference);
+      const result = await client.updateProfile(target.id);
+      return { result, selected: target.id === index.activeId };
     },
     ({ result, selected }) => {
       if ("profile" in result) {

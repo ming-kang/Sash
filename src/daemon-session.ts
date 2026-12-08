@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { loadSettings } from "./app-state.js";
 import type { RoutingMode } from "./contracts.js";
-import { type CoreUpdateProgressPrinter, withCoreUpdateProgress } from "./core-update.js";
+import { type CoreUpdateProgressPrinter, withCoreUpdateProgress } from "./core-update-progress.js";
 import {
   type DaemonHealthyInfo,
   type DaemonStoppedInfo,
@@ -50,16 +50,26 @@ export async function ensureDaemonSession(
   ctx: RuntimeContext,
   opts: { timeoutMs?: number } = {},
 ): Promise<HealthyDaemonSession> {
-  await ensureDaemon({ layout: ctx.layout, settings: ctx.settings, timeoutMs: opts.timeoutMs });
-  ctx.settings = loadSettings(ctx.layout);
-  const owner = await resolveDaemonSession(ctx);
-  if (owner.kind !== "daemon") {
-    throw withErrorPresentation(
-      new Error("Sash did not become healthy — run sash doctor to diagnose"),
-      { message: "Sash did not become healthy.", advice: "Run sash doctor to diagnose" },
-    );
+  const ensured = await ensureDaemon({
+    layout: ctx.layout,
+    settings: ctx.settings,
+    timeoutMs: opts.timeoutMs,
+  });
+  if (ensured.spawned || !ctx.settings.daemonSecret) {
+    ctx.settings = loadSettings(ctx.layout);
   }
-  return owner;
+  const daemon: DaemonHealthyInfo = {
+    kind: "healthy",
+    running: true,
+    healthy: true,
+    pid: ensured.pid,
+    port: ensured.port,
+  };
+  return {
+    kind: "daemon",
+    daemon,
+    client: createDaemonClient(daemon.port, ctx.settings.daemonSecret),
+  };
 }
 
 export async function ensureRunning(
@@ -89,11 +99,14 @@ export async function stopRuntime(ctx: RuntimeContext): Promise<{ wasRunning: bo
     throw new Error(
       "Sash is unresponsive or its ownership is unknown; refusing an unverified stop",
     );
+  let knownState: DaemonHealthyInfo | undefined;
   if (initial.kind === "offline") {
     if (!hasRuntimeLeftovers(ctx.layout)) return { wasRunning: false };
-    await ensureDaemonSession(ctx);
+    knownState = (await ensureDaemonSession(ctx)).daemon;
+  } else {
+    knownState = initial.daemon;
   }
-  if (!(await stopDaemonFromCli({ layout: ctx.layout, settings: ctx.settings })))
+  if (!(await stopDaemonFromCli({ layout: ctx.layout, settings: ctx.settings, knownState })))
     throw withErrorPresentation(
       new Error("Sash shutdown could not be verified — run sash doctor to diagnose"),
       { message: "Sash shutdown could not be verified.", advice: "Run sash doctor to diagnose" },
@@ -134,12 +147,15 @@ export async function setRuntimeAutostart(
   enabled: boolean,
   onDaemonStarted?: () => void,
 ) {
-  const previous = await resolveDaemonSession(ctx);
-  const owner = await ensureDaemonSession(ctx);
-  const daemonStarted = previous.kind === "offline";
+  const ensured = await ensureDaemon({ layout: ctx.layout, settings: ctx.settings });
+  if (ensured.spawned || !ctx.settings.daemonSecret) {
+    ctx.settings = loadSettings(ctx.layout);
+  }
+  const client = createDaemonClient(ensured.port, ctx.settings.daemonSecret);
+  const daemonStarted = ensured.spawned;
   if (daemonStarted) onDaemonStarted?.();
   try {
-    return { ...(await owner.client.setAutostart(enabled)), daemonStarted };
+    return { ...(await client.setAutostart(enabled)), daemonStarted };
   } catch (error) {
     if (daemonStarted)
       throw new Error(`${errorMessage(error)}. Sash was started for this command`, {

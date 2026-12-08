@@ -337,12 +337,14 @@ describe("startProfileUpdateScheduler", () => {
       const handle = startProfileUpdateScheduler(profileService, timers.scheduler, () => true);
       try {
         timers.timeouts[0]?.callback();
-        await flush();
+        for (let i = 0; i < 100 && (fs.existsSync(staleFile) || notifications < 1); i += 1) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 10));
+        }
         assert.equal(fs.existsSync(staleFile), false, "stale file was pruned");
         assert.equal(notifications, 1, "commit and notify triggered when stale file was pruned");
 
         timers.intervals[0]?.callback();
-        await flush();
+        await new Promise<void>((resolve) => setTimeout(resolve, 50));
         assert.equal(notifications, 1, "subsequent idle tick did not emit additional notification");
       } finally {
         handle.stop();
