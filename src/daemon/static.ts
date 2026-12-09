@@ -75,13 +75,44 @@ function storeImmutableAsset(key: string, entry: CachedAsset): void {
   immutableCacheBytes += entry.bytesStored;
 }
 
-function negotiatedEncoding(req: IncomingMessage): "br" | "gzip" | null {
+type ContentEncoding = "br" | "gzip";
+type RepresentationEncoding = ContentEncoding | "identity";
+
+function encodingQuality(header: string, encoding: RepresentationEncoding): number {
+  let exact: number | undefined;
+  let wildcard: number | undefined;
+  for (const item of header.split(",")) {
+    const [rawCoding, ...parameters] = item.trim().split(";");
+    const coding = rawCoding?.trim().toLowerCase();
+    if (!coding) continue;
+    let quality = 1;
+    for (const parameter of parameters) {
+      const [key, rawValue] = parameter.split("=", 2);
+      if (key?.trim().toLowerCase() !== "q") continue;
+      const parsed = Number(rawValue?.trim());
+      quality = Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0;
+    }
+    if (coding === encoding) exact = quality;
+    else if (coding === "*") wildcard = quality;
+  }
+  if (encoding === "identity") return exact ?? (wildcard === 0 ? 0 : 1);
+  return exact ?? wildcard ?? 0;
+}
+
+function negotiatedEncoding(req: IncomingMessage): RepresentationEncoding | null {
   const raw = req.headers?.["accept-encoding"];
   const header = Array.isArray(raw) ? raw.join(",") : (raw ?? "");
-  if (!header) return null;
-  if (/\bbr\b/i.test(header)) return "br";
-  if (/\bgzip\b/i.test(header)) return "gzip";
-  return null;
+  if (!header) return "identity";
+  const br = encodingQuality(header, "br");
+  const gzip = encodingQuality(header, "gzip");
+  const identity = encodingQuality(header, "identity");
+  if (br > 0 && br >= gzip && br >= identity) return "br";
+  if (gzip > 0 && gzip >= identity) return "gzip";
+  return identity > 0 ? "identity" : null;
+}
+
+function representationEtag(etag: string, encoding: RepresentationEncoding): string {
+  return encoding === "identity" ? etag : `${etag.slice(0, -1)}-${encoding}"`;
 }
 
 function etagMatches(req: IncomingMessage, etag: string): boolean {
@@ -97,6 +128,21 @@ function buildEtag(size: number, mtimeMs: number): string {
   return `"${size.toString(16)}-${Math.trunc(mtimeMs).toString(16)}"`;
 }
 
+function trimImmutableCache(preserved: CachedAsset): void {
+  while (immutableCacheBytes > MAX_CACHE_TOTAL_BYTES && immutableAssetCache.size > 1) {
+    let oldestKey: string | undefined;
+    for (const [key, value] of immutableAssetCache) {
+      if (value === preserved) continue;
+      oldestKey = key;
+      break;
+    }
+    if (oldestKey === undefined) break;
+    const evicted = immutableAssetCache.get(oldestKey);
+    immutableAssetCache.delete(oldestKey);
+    if (evicted) immutableCacheBytes -= evicted.bytesStored;
+  }
+}
+
 function compressCached(entry: CachedAsset, encoding: "br" | "gzip"): Buffer {
   if (encoding === "br") {
     if (!entry.br) {
@@ -105,6 +151,7 @@ function compressCached(entry: CachedAsset, encoding: "br" | "gzip"): Buffer {
       });
       entry.bytesStored += entry.br.length;
       immutableCacheBytes += entry.br.length;
+      trimImmutableCache(entry);
     }
     return entry.br;
   }
@@ -112,6 +159,7 @@ function compressCached(entry: CachedAsset, encoding: "br" | "gzip"): Buffer {
     entry.gzip = zlib.gzipSync(entry.raw, { level: 6 });
     entry.bytesStored += entry.gzip.length;
     immutableCacheBytes += entry.gzip.length;
+    trimImmutableCache(entry);
   }
   return entry.gzip;
 }
@@ -123,21 +171,26 @@ function sendCachedBuffer(
   cacheControl: string,
   allowNotModified: boolean,
 ): void {
+  const encoding = entry.compressible ? negotiatedEncoding(req) : "identity";
+  if (!encoding) {
+    sendUiError(res, 406, "http", "No acceptable content encoding");
+    return;
+  }
+  const etag = representationEtag(entry.etag, encoding);
   const headers: Record<string, string> = {
     ...UI_SECURITY_HEADERS,
     "Content-Type": entry.mime,
     "Cache-Control": cacheControl,
-    ETag: entry.etag,
+    ETag: etag,
   };
   if (entry.compressible) headers.Vary = "Accept-Encoding";
-  if (allowNotModified && etagMatches(req, entry.etag)) {
+  if (allowNotModified && etagMatches(req, etag)) {
     res.writeHead(304, headers);
     res.end();
     return;
   }
-  const encoding = entry.compressible ? negotiatedEncoding(req) : null;
   let body = entry.raw;
-  if (encoding) {
+  if (encoding !== "identity") {
     body = compressCached(entry, encoding);
     headers["Content-Encoding"] = encoding;
   }
@@ -220,7 +273,7 @@ export function serveStaticUi(
     return true;
   }
 
-  const fingerprinted = FINGERPRINTED_ASSET.test(relative);
+  const fingerprinted = FINGERPRINTED_ASSET.test(relative) && path.extname(relative) !== ".html";
   if (fingerprinted) {
     const cached = immutableAssetCache.get(candidate);
     if (cached) {
@@ -258,7 +311,7 @@ export function serveStaticUi(
     COMPRESSIBLE_EXTS.has(ext) &&
     opened.stats.size >= MIN_COMPRESS_BYTES &&
     opened.stats.size <= MAX_CACHED_FILE_BYTES;
-  const etag = buildEtag(opened.stats.size, opened.stats.mtimeMs);
+  const baseEtag = buildEtag(opened.stats.size, opened.stats.mtimeMs);
 
   if (fingerprinted && opened.stats.size <= MAX_CACHED_FILE_BYTES) {
     let raw: Buffer;
@@ -269,7 +322,7 @@ export function serveStaticUi(
     }
     const entry: CachedAsset = {
       raw,
-      etag,
+      etag: baseEtag,
       mime,
       compressible,
       size: raw.length,
@@ -291,13 +344,19 @@ export function serveStaticUi(
     headers.Expires = "0";
   } else if (fingerprinted) {
     headers["Cache-Control"] = "public, max-age=31536000, immutable";
-    headers.ETag = etag;
   } else {
     headers["Cache-Control"] = "public, max-age=3600";
-    headers.ETag = etag;
   }
   if (compressible) headers.Vary = "Accept-Encoding";
 
+  const encoding = compressible ? negotiatedEncoding(req) : "identity";
+  if (!encoding) {
+    fs.closeSync(opened.fd);
+    sendUiError(res, 406, "http", "No acceptable content encoding");
+    return true;
+  }
+  const etag = representationEtag(baseEtag, encoding);
+  if (!isHtml) headers.ETag = etag;
   if (!isHtml && etagMatches(req, etag)) {
     fs.closeSync(opened.fd);
     res.writeHead(304, headers);
@@ -305,8 +364,7 @@ export function serveStaticUi(
     return true;
   }
 
-  const encoding = compressible ? negotiatedEncoding(req) : null;
-  if (encoding) {
+  if (encoding !== "identity") {
     let raw: Buffer;
     try {
       raw = fs.readFileSync(opened.fd);

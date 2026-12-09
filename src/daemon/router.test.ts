@@ -22,6 +22,14 @@ describe("daemon request-target parsing", () => {
       searchParams: new URLSearchParams("name=x%2Fy"),
     });
     assert.equal(target("/sash/daemon/status///").routePathname, "/sash/daemon/status");
+    for (const raw of [
+      "/core/api/a/%2e%2e/version?x=1",
+      "/core/api/a/.%2e/version?x=1",
+      "/core/api/a/%2e./version?x=1",
+    ]) {
+      assert.equal(target(raw).routePathname, "/core/api/version", raw);
+    }
+    assert.equal(target("/core/api/proxies/%2e%2e").routePathname, "/core/api");
   });
 
   it("rejects non-origin and cross-authority request-target forms", () => {

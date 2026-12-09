@@ -145,8 +145,20 @@ describe("daemon server", () => {
       }
       assert.deepEqual(receivedPaths, ["/?x=1", "/?x=2", "/proxies/a%2Fb?x=%2F"]);
 
-      const encodedDot = await h.apiRequest("/core/api/%2e%2e/version");
-      assert.equal(encodedDot.statusCode, 404);
+      const authorization = { Authorization: `Bearer ${h.settings.daemonSecret}` };
+      const encodedDot = await h.rawHttpRequest("/core/api/%2e%2e/version", {
+        headers: authorization,
+      });
+      assert.match(encodedDot, /^HTTP\/1\.1 404 /);
+      assert.equal(receivedPaths.length, 3);
+
+      for (const [method, target] of [
+        ["PUT", "/core/api/proxies/%2e%2e"],
+        ["DELETE", "/core/api/connections/%2e%2e"],
+      ] as const) {
+        const response = await h.rawHttpRequest(target, { method, headers: authorization });
+        assert.match(response, /^HTTP\/1\.1 403 /, `${method} ${target}`);
+      }
       assert.equal(receivedPaths.length, 3);
     });
 

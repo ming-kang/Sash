@@ -113,7 +113,7 @@ import {
   updatingCore,
 } from "../composables/core-runtime.js";
 import { locale, setLocale, t, type Locale } from "../i18n/index.js";
-import { store } from "../stores/index.js";
+import { errorText, store, toast } from "../stores/index.js";
 import { setTheme, theme, type Theme } from "../theme.js";
 import AutostartRow from "./AutostartRow.vue";
 import Icon from "./Icon.vue";
@@ -160,8 +160,9 @@ function switchTheme(next: Theme): void {
 }
 
 function switchLocale(next: Locale): void {
-  if (next === locale.value) return;
-  void setLocale(next);
+  void setLocale(next).catch((error) => {
+    toast.error(t("toast.failed", { msg: errorText(error) }));
+  });
 }
 </script>
 

@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Concurrent dashboard status requests no longer clear subscription URLs from authenticated responses or event streams, in-flight status snapshots are recomputed after state or runtime changes, and encoded dot-segment Core gateway paths are normalized before routing and mutation checks.
+- Executables installed or removed while the daemon is running are detected again; static assets honor `Accept-Encoding` quality values, use encoding-specific ETags, and keep fingerprinted HTML responses uncached.
+- Dashboard locale loading now handles rapid switching and failed language chunks without unhandled errors or a mismatched document language. Returning to Overview refreshes dynamic resources immediately, unrelated focus changes no longer dismiss tooltips, same-length connection route changes render correctly, and paused empty logs keep the correct status text.
 - PowerShell completion now includes TUN commands and the `logs`/`web` JSON flags.
 
 ## [0.7.6] - 2026-12-02

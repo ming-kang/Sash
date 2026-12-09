@@ -13,5 +13,7 @@ function mountApp(): void {
 if (initialLocale === "zh") {
   mountApp();
 } else {
-  void setLocale(initialLocale).finally(mountApp);
+  void setLocale(initialLocale)
+    .catch(() => setLocale("zh"))
+    .finally(mountApp);
 }

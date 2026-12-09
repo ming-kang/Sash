@@ -324,11 +324,20 @@ export async function daemonStatus(ctx: DaemonContext, req: DaemonRequest): Prom
   if (fresh && !req.authorized)
     throw new HttpError(401, "Fresh status requires control authentication");
   const status = await readDaemonStatus(ctx, fresh);
-  if (!req.authorized) {
-    if (status.activeProfile) status.activeProfile.url = "";
-    if (status.configuration.appliedProfile) status.configuration.appliedProfile.url = "";
-  }
-  return { status: 200, json: status };
+  if (req.authorized) return { status: 200, json: status };
+  return {
+    status: 200,
+    json: {
+      ...status,
+      activeProfile: status.activeProfile ? { ...status.activeProfile, url: "" } : null,
+      configuration: {
+        ...status.configuration,
+        appliedProfile: status.configuration.appliedProfile
+          ? { ...status.configuration.appliedProfile, url: "" }
+          : null,
+      },
+    },
+  };
 }
 
 export function shutdownDaemon(ctx: DaemonContext): Promise<RouteResponse> {

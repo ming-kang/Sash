@@ -53,9 +53,9 @@
       <div
         v-if="filteredLogs.length === 0"
         class="log-empty text-muted"
-        :class="{ 'shiny-text': isCoreRunning && store.logs.length === 0 }"
+        :class="{ 'shiny-text': isCoreRunning && activeLogs.length === 0 }"
       >
-        {{ !isCoreRunning ? t('logs.coreStopped') : store.logs.length === 0 ? t('logs.listening') : t('logs.empty') }}
+        {{ !isCoreRunning ? t('logs.coreStopped') : activeLogs.length === 0 ? t('logs.listening') : t('logs.empty') }}
       </div>
       <div
         v-for="log in filteredLogs"

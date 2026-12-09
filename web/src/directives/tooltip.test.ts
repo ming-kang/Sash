@@ -56,4 +56,48 @@ describe("v-tooltip", () => {
     expect(tooltip()).toBeNull();
     expect(button.attributes("aria-label")).toBeUndefined();
   });
+
+  it("keeps a hover tooltip open when an unrelated element loses focus", async () => {
+    vi.useFakeTimers();
+    const wrapper = host(`
+      <div>
+        <input aria-label="Search" />
+        <button v-tooltip="'Refresh'">Refresh</button>
+      </div>
+    `);
+    const button = wrapper.get("button");
+    await button.trigger("pointerenter");
+    await vi.runAllTimersAsync();
+    expect(tooltip()?.textContent).toBe("Refresh");
+
+    await wrapper.get("input").trigger("focusout");
+    expect(tooltip()?.textContent).toBe("Refresh");
+    wrapper.unmount();
+  });
+
+  it("refreshes tooltip classes and accessible names when sibling state changes", async () => {
+    const textVisible = ref(true);
+    const active = ref(false);
+    const wrapper = host(
+      `<button
+        v-tooltip="'Refresh'"
+        :class="{ active }"
+      ><span v-if="textVisible">Refresh</span></button>`,
+      () => ({ textVisible, active }),
+    );
+    const button = wrapper.get("button");
+    expect(button.attributes("aria-label")).toBeUndefined();
+
+    textVisible.value = false;
+    active.value = true;
+    await nextTick();
+    expect(button.attributes("aria-label")).toBe("Refresh");
+    expect(button.classes()).toContain("has-tooltip");
+    expect(button.classes()).toContain("active");
+
+    textVisible.value = true;
+    await nextTick();
+    expect(button.attributes("aria-label")).toBeUndefined();
+    wrapper.unmount();
+  });
 });

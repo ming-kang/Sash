@@ -52,7 +52,7 @@ export function parseDaemonRequestTarget(
   if (SIMPLE_ORIGIN_TARGET.test(rawTarget) && (canonicalHost || parseLoopbackHost(hostHeader))) {
     const queryIndex = rawTarget.indexOf("?");
     const pathname = queryIndex === -1 ? rawTarget : rawTarget.slice(0, queryIndex);
-    if (!pathname.includes("/.")) {
+    if (!pathname.includes("/.") && !/%2e/i.test(pathname)) {
       const search =
         queryIndex === -1 || queryIndex === rawTarget.length - 1 ? "" : rawTarget.slice(queryIndex);
       return {

@@ -8,6 +8,8 @@ import type { DaemonContext } from "./context.js";
 const inflightStatus = new WeakMap<DaemonContext, Promise<DaemonStatus>>();
 
 async function computeDaemonStatus(ctx: DaemonContext, freshProxy: boolean): Promise<DaemonStatus> {
+  const stateRevision = ctx.stateRevision();
+  const runtimeRevision = ctx.lifecycle.revision;
   const ownership = ctx.supervisor.ownedCoreSnapshot();
   const [runtimeCore, proxyResult] = await Promise.all([
     ctx.supervisor.status(),
@@ -106,6 +108,9 @@ async function computeDaemonStatus(ctx: DaemonContext, freshProxy: boolean): Pro
         ? { state: last.state, verb: last.verb, detail: last.detail, at: last.at }
         : null,
     };
+  }
+  if (stateRevision !== ctx.stateRevision() || runtimeRevision !== ctx.lifecycle.revision) {
+    return computeDaemonStatus(ctx, freshProxy);
   }
   return status;
 }

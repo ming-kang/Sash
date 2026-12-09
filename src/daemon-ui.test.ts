@@ -129,6 +129,53 @@ describe("daemon server", () => {
         assert.equal(res.headers["content-length"], String(size), pathname);
       }
     });
+
+    it("honors encoding quality and validates each encoded representation", async () => {
+      const uiDir = dashboard({
+        "assets/index-AbCdEf12.js": "x".repeat(2048),
+        "assets/page-AbCdEf12.html": "<html>fingerprinted</html>",
+      });
+      await h.startServer({ uiDir });
+      const assetUrl = `http://127.0.0.1:${h.boundPort}/ui/assets/index-AbCdEf12.js`;
+      const read = async (acceptEncoding: string, ifNoneMatch?: string) => {
+        const res = await request(assetUrl, {
+          headers: {
+            "accept-encoding": acceptEncoding,
+            ...(ifNoneMatch ? { "if-none-match": ifNoneMatch } : {}),
+          },
+        });
+        const result = {
+          status: res.statusCode,
+          encoding: res.headers["content-encoding"],
+          etag: typeof res.headers.etag === "string" ? res.headers.etag : undefined,
+        };
+        await res.body.dump();
+        return result;
+      };
+
+      const identity = await read("identity");
+      const gzip = await read("gzip, br;q=0");
+      const brotli = await read("br");
+      assert.equal(identity.encoding, undefined);
+      assert.equal(gzip.encoding, "gzip");
+      assert.equal(brotli.encoding, "br");
+      assert.ok(identity.etag && gzip.etag && brotli.etag);
+      assert.equal(new Set([identity.etag, gzip.etag, brotli.etag]).size, 3);
+      assert.equal((await read("gzip;q=0, br;q=0")).encoding, undefined);
+      assert.equal((await read("identity;q=0, gzip;q=0.5, br;q=0.1")).encoding, "gzip");
+      assert.equal((await read("identity;q=1, br;q=0.1")).encoding, undefined);
+      assert.equal((await read("identity;q=0, gzip;q=0, br;q=0")).status, 406);
+      assert.equal((await read("*;q=0")).status, 406);
+
+      assert.equal((await read("gzip", gzip.etag)).status, 304);
+      const otherEncoding = await read("br", gzip.etag);
+      assert.equal(otherEncoding.status, 200);
+      assert.equal(otherEncoding.encoding, "br");
+
+      const html = await request(`http://127.0.0.1:${h.boundPort}/ui/assets/page-AbCdEf12.html`);
+      await html.body.dump();
+      assert.equal(html.headers["cache-control"], "no-cache, no-store, must-revalidate");
+    });
   });
 
   /**

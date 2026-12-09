@@ -60,7 +60,7 @@
       <ConnectionRow
         v-for="connection in pagedConnections"
         :key="connection.id"
-        v-memo="[connection.upload, connection.download, connection.metadata.host, connection.metadata.destinationIP, connection.metadata.destinationPort, connection.metadata.network, connection.metadata.processPath, connection.rule, connection.rulePayload, connection.chains.length, formatAgo(connection.start), locale]"
+        v-memo="[connection.upload, connection.download, connection.metadata.host, connection.metadata.destinationIP, connection.metadata.destinationPort, connection.metadata.network, connection.metadata.processPath, connection.rule, connection.rulePayload, ...connection.chains, formatAgo(connection.start), locale]"
         :connection="connection"
         @close="closeOne"
       />

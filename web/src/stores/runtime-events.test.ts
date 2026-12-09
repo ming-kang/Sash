@@ -263,6 +263,33 @@ describe("runtime event subscription", () => {
     }
   });
 
+  it("refreshes dynamic Overview resources when returning without reloading rules", async () => {
+    const channel = eventChannel();
+    api.events = channel.factory;
+    const stop = startRuntimeEvents(INTERVAL_MS);
+    try {
+      await flush();
+      channel.streams[0]?.send(runtimeStatus(0));
+      await flush();
+      assert.deepEqual(resourceReads, { configs: 1, proxies: 1, rules: 0, connections: 1 });
+
+      await router.push({ name: "rules" });
+      await nextTick();
+      await flush();
+      assert.equal(resourceReads.rules, 1);
+      await router.push({ name: "profiles" });
+      await nextTick();
+      await flush();
+      await router.push({ name: "overview" });
+      await nextTick();
+      await flush();
+
+      assert.deepEqual(resourceReads, { configs: 2, proxies: 2, rules: 1, connections: 2 });
+    } finally {
+      stop();
+    }
+  });
+
   it("stop() aborts the stream and clears timers", async () => {
     const channel = eventChannel();
     api.events = channel.factory;

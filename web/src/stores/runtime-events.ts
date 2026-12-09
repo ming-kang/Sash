@@ -114,7 +114,7 @@ export function startRuntimeEvents(intervalMs = 2000): () => void {
   };
 
   const stopRouteWatch = watch(currentRoute, () => {
-    if (!isHidden()) void refreshResources(false);
+    if (!isHidden()) void refreshResources(currentRoute.value === "overview");
   });
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     document.addEventListener("visibilitychange", onVisibilityChange);

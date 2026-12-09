@@ -125,7 +125,8 @@ function bindDocumentListeners(): void {
   };
   const onFocusOut = (event: FocusEvent): void => {
     const owner = state.owner;
-    if (!owner) return;
+    const target = event.target as Node | null;
+    if (!owner || !target || !owner.contains(target)) return;
     const related = event.relatedTarget as Node | null;
     if (related && owner.contains(related)) return;
     hide(owner);
@@ -140,10 +141,9 @@ function bindDocumentListeners(): void {
   document.addEventListener("pointerdown", onPointerDown, true);
 }
 
-function sync(el: Decorated, trigger: Trigger, value: unknown, initial: boolean): void {
+function sync(el: Decorated, trigger: Trigger, value: unknown): void {
   const text = textOf(value);
   const changed = text !== trigger.text;
-  if (!initial && !changed) return;
   trigger.text = text;
   el.classList.toggle("has-tooltip", Boolean(text));
   syncLabel(el, trigger);
@@ -156,10 +156,10 @@ export const vTooltip: Directive<Decorated, string> = {
     bindDocumentListeners();
     const trigger: Trigger = { text: "", ownsLabel: false };
     el.__sashTip = trigger;
-    sync(el, trigger, binding.value, true);
+    sync(el, trigger, binding.value);
   },
   updated(el, binding) {
-    if (el.__sashTip) sync(el, el.__sashTip, binding.value, false);
+    if (el.__sashTip) sync(el, el.__sashTip, binding.value);
   },
   unmounted(el) {
     hide(el);

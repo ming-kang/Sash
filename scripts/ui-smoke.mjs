@@ -281,6 +281,59 @@ async function exerciseChunkFailure(browser, label) {
   }
 }
 
+async function exerciseLocaleLoading(browser, label) {
+  const pattern = "**/assets/en-*.js";
+  const race = await fixturePage(browser, server, "light", { width: 1280, height: 900 });
+  try {
+    await race.page.addInitScript(() => localStorage.setItem("sash.locale", "zh"));
+    const gate = Promise.withResolvers();
+    const requested = Promise.withResolvers();
+    await race.page.route(pattern, async (route) => {
+      requested.resolve();
+      await gate.promise;
+      await route.continue();
+    });
+    await race.page.goto(`${server.base}/#/overview`);
+    await race.page.locator(".pgroup").first().waitFor();
+    await race.page.getByRole("button", { name: "English", exact: true }).click();
+    await requested.promise;
+    await race.page.getByRole("button", { name: "中文", exact: true }).click();
+    const pendingResponse = race.page.waitForResponse((response) =>
+      response.url().includes("/assets/en-"),
+    );
+    gate.resolve();
+    const response = await pendingResponse;
+    await response.finished();
+    await race.page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    assert.equal(await race.page.evaluate(() => localStorage.getItem("sash.locale")), "zh");
+    assert.equal(await race.page.locator("html").getAttribute("lang"), "zh-CN");
+    assert.equal(
+      await race.page
+        .getByRole("button", { name: "中文", exact: true })
+        .getAttribute("aria-pressed"),
+      "true",
+    );
+    assert.deepEqual(race.errors, []);
+    await screenshot(race.page, `${label}-locale-race`);
+  } finally {
+    await race.context.close();
+  }
+
+  const failure = await fixturePage(browser, server, "light", { width: 1280, height: 900 });
+  try {
+    await failure.page.route(pattern, (route) => route.abort());
+    await failure.page.goto(`${server.base}/#/overview`);
+    await failure.page.getByText("界面语言", { exact: true }).waitFor();
+    assert.equal(await failure.page.evaluate(() => localStorage.getItem("sash.locale")), "zh");
+    assert.equal(await failure.page.locator("html").getAttribute("lang"), "zh-CN");
+    assert.deepEqual(failure.errors, []);
+    assert.deepEqual(failure.unexpected, []);
+    await screenshot(failure.page, `${label}-locale-fallback`);
+  } finally {
+    await failure.context.close();
+  }
+}
+
 try {
   for (const [name, engine] of Object.entries({ chromium, firefox })) {
     if (process.argv[2] && process.argv[2] !== name) continue;
@@ -299,7 +352,8 @@ try {
         }
       }
       await exerciseChunkFailure(browser, name);
-      console.log(`${name}: chunk loading, failure and reload passed`);
+      await exerciseLocaleLoading(browser, name);
+      console.log(`${name}: chunk and locale loading, failure and reload passed`);
     } finally {
       await browser.close();
     }

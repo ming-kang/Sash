@@ -325,7 +325,17 @@ export function windowsSystemExecutable(relativePath: string): string {
     : path.basename(relativePath);
 }
 
-const executablePathCache = new Map<string, string | null>();
+const executablePathCache = new Map<string, string>();
+
+function executableFile(file: string): boolean {
+  try {
+    if (!fs.lstatSync(file).isFile()) return false;
+    fs.accessSync(file, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function findExecutableOnPath(
   command: string,
@@ -334,20 +344,18 @@ export function findExecutableOnPath(
   const pathEnv = sourceEnv.PATH ?? sourceEnv.Path ?? "";
   const cacheKey = `${command}\0${pathEnv}`;
   const cached = executablePathCache.get(cacheKey);
-  if (cached !== undefined) return cached ?? undefined;
+  if (cached !== undefined) {
+    if (executableFile(cached)) return cached;
+    executablePathCache.delete(cacheKey);
+  }
   for (const directory of pathEnv.split(path.delimiter)) {
     if (!directory || !path.isAbsolute(directory)) continue;
     const candidate = path.join(directory, command);
-    try {
-      if (!fs.lstatSync(candidate).isFile()) continue;
-      fs.accessSync(candidate, fs.constants.X_OK);
-      if (executablePathCache.size >= 64) executablePathCache.clear();
-      executablePathCache.set(cacheKey, candidate);
-      return candidate;
-    } catch {}
+    if (!executableFile(candidate)) continue;
+    if (executablePathCache.size >= 64) executablePathCache.clear();
+    executablePathCache.set(cacheKey, candidate);
+    return candidate;
   }
-  if (executablePathCache.size >= 64) executablePathCache.clear();
-  executablePathCache.set(cacheKey, null);
   return undefined;
 }
 

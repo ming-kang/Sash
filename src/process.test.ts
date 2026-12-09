@@ -239,6 +239,23 @@ describe("process utilities", () => {
       );
       assert.equal(findExecutableOnPath("missing-helper", { PATH: tmpDir }), undefined);
     });
+
+    it("notices executable installation and removal with an unchanged PATH", () => {
+      const name = process.platform === "win32" ? "sash-new-tool.exe" : "sash-new-tool";
+      const executable = path.join(tmpDir, name);
+      const env = { PATH: tmpDir };
+
+      assert.equal(findExecutableOnPath(name, env), undefined);
+      fs.writeFileSync(executable, "helper");
+      fs.chmodSync(executable, 0o755);
+      assert.equal(findExecutableOnPath(name, env), executable);
+
+      fs.rmSync(executable);
+      assert.equal(findExecutableOnPath(name, env), undefined);
+      fs.writeFileSync(executable, "replacement");
+      fs.chmodSync(executable, 0o755);
+      assert.equal(findExecutableOnPath(name, env), executable);
+    });
   });
 
   describe("PID records", () => {
