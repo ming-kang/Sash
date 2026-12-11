@@ -39,7 +39,6 @@ type ServiceProxyValues = {
   bypass: string[];
 };
 
-/** Snapshot services keyed by the service's persistent UUID, not its name. */
 type MacosServices = Record<string, ServiceProxyValues>;
 
 async function networksetup(...args: string[]): Promise<string> {
@@ -247,8 +246,6 @@ async function applyMacosSnapshot(snapshot: PosixSystemProxySnapshot): Promise<v
   }
 }
 
-/** Comparable proxy state minus identity metadata and ordering — two
- * captures compare equal across a rename. */
 function proxyStateKey(values: Omit<ServiceProxyValues, "serviceName">): string {
   return JSON.stringify({
     webProxy: values.webProxy,

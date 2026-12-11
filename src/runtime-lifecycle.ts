@@ -298,11 +298,8 @@ export class RuntimeLifecycle {
   }
 
   /**
-   * Apply a configuration to the running Core without restarting it: the Core
-   * swaps proxies, rules and DNS in place, so connections established before
-   * the reload keep their current outbound. Sash does not request forced
-   * listener rebinding, so port and LAN changes use the supervised restart
-   * path instead; the Core controller is never changed by a reload.
+   * Reload in place without restarting; the Core controller is never changed
+   * by a reload, so port and LAN changes use the supervised restart path.
    */
   async reload(
     configuration: RuntimeConfiguration,

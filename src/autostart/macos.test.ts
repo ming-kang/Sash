@@ -43,6 +43,29 @@ function testContext(home: string, commands: Record<string, string>): AutostartC
   });
 }
 
+function recordingContext(home: string, handlers: Record<string, CommandResult>) {
+  const calls: string[] = [];
+  fs.mkdirSync(path.join(home, "pkg", "dist"), { recursive: true });
+  fs.writeFileSync(path.join(home, "pkg", "dist", "autostart-entry.js"), "// entry\n");
+  fs.writeFileSync(path.join(home, "node"), "// node\n");
+  fs.chmodSync(path.join(home, "node"), 0o755);
+  const ctx = autostartContext({
+    platform: "darwin",
+    homedir: home,
+    packageRoot: path.join(home, "pkg"),
+    nodePath: path.join(home, "node"),
+    runCommand: async (_command, args): Promise<CommandResult> => {
+      const key = args.join(" ");
+      calls.push(key);
+      for (const [match, result] of Object.entries(handlers)) {
+        if (key.includes(match)) return result;
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  });
+  return { ctx, calls };
+}
+
 describe("macOS LaunchAgent autostart", () => {
   it("renders a plist with the daemon entry and SASH_HOME", async () => {
     const home = await tempDir();
@@ -105,29 +128,6 @@ describe("macOS LaunchAgent autostart", () => {
 });
 
 describe("macOS LaunchAgent registration edge cases", () => {
-  function recordingContext(home: string, handlers: Record<string, CommandResult>) {
-    const calls: string[] = [];
-    fs.mkdirSync(path.join(home, "pkg", "dist"), { recursive: true });
-    fs.writeFileSync(path.join(home, "pkg", "dist", "autostart-entry.js"), "// entry\n");
-    fs.writeFileSync(path.join(home, "node"), "// node\n");
-    fs.chmodSync(path.join(home, "node"), 0o755);
-    const ctx = autostartContext({
-      platform: "darwin",
-      homedir: home,
-      packageRoot: path.join(home, "pkg"),
-      nodePath: path.join(home, "node"),
-      runCommand: async (_command, args): Promise<CommandResult> => {
-        const key = args.join(" ");
-        calls.push(key);
-        for (const [match, result] of Object.entries(handlers)) {
-          if (key.includes(match)) return result;
-        }
-        return { code: 0, stdout: "", stderr: "" };
-      },
-    });
-    return { ctx, calls };
-  }
-
   it("clears a disabled override before bootstrapping", async () => {
     const home = await tempDir();
     const { ctx, calls } = recordingContext(home, {
@@ -153,7 +153,7 @@ describe("macOS LaunchAgent registration edge cases", () => {
     assert.equal(fs.existsSync(plist), false);
   });
 
-  it("reports stale, not on, when print-disabled fails", async () => {
+  it("rejects enabling without writing a plist when print-disabled fails", async () => {
     const home = await tempDir();
     const { ctx } = recordingContext(home, {
       "print-disabled": { code: 1, stdout: "", stderr: "disabled query failed" },
@@ -243,36 +243,13 @@ describe("macOS LaunchAgent registration edge cases", () => {
 });
 
 describe("macOS LaunchAgent rollback coverage", () => {
-  function fixture(home: string, handlers: Record<string, CommandResult>) {
-    fs.mkdirSync(path.join(home, "pkg", "dist"), { recursive: true });
-    fs.writeFileSync(path.join(home, "pkg", "dist", "autostart-entry.js"), "// entry\n");
-    fs.writeFileSync(path.join(home, "node"), "// node\n");
-    fs.chmodSync(path.join(home, "node"), 0o755);
-    const calls: string[] = [];
-    const ctx = autostartContext({
-      platform: "darwin",
-      homedir: home,
-      packageRoot: path.join(home, "pkg"),
-      nodePath: path.join(home, "node"),
-      runCommand: async (_command, args): Promise<CommandResult> => {
-        const key = args.join(" ");
-        calls.push(key);
-        for (const [match, result] of Object.entries(handlers)) {
-          if (key.includes(match)) return result;
-        }
-        return { code: 0, stdout: "", stderr: "" };
-      },
-    });
-    return { ctx, calls };
-  }
-
   it("does not load an old plist that was never loaded when refresh fails", async () => {
     const home = await tempDir();
     const plist = path.join(home, "Library", "LaunchAgents", `${MACOS_AUTOSTART_LABEL}.plist`);
     fs.mkdirSync(path.dirname(plist), { recursive: true });
     const OLD_PLIST = "<plist><dict><key>Label</key><string>old</string></dict></plist>\n";
     fs.writeFileSync(plist, OLD_PLIST);
-    const { ctx, calls } = fixture(home, {
+    const { ctx, calls } = recordingContext(home, {
       "print gui": { code: 113, stdout: "", stderr: "Could not find service" },
       "print-disabled": { code: 0, stdout: "", stderr: "" },
       "bootstrap ": { code: 1, stdout: "", stderr: "Bootstrap failed" },
@@ -289,7 +266,7 @@ describe("macOS LaunchAgent rollback coverage", () => {
     fs.mkdirSync(path.dirname(plist), { recursive: true });
     const OLD_PLIST = "<plist><dict><key>Label</key><string>old</string></dict></plist>\n";
     fs.writeFileSync(plist, OLD_PLIST);
-    const { ctx, calls } = fixture(home, {
+    const { ctx, calls } = recordingContext(home, {
       "print gui": { code: 0, stdout: "state = running", stderr: "" },
       "print-disabled": { code: 1, stdout: "", stderr: "disabled query failed" },
     });
@@ -305,7 +282,7 @@ describe("macOS LaunchAgent rollback coverage", () => {
     fs.mkdirSync(path.dirname(plist), { recursive: true });
     const OLD_PLIST = "<plist><dict><key>Label</key><string>old</string></dict></plist>\n";
     fs.writeFileSync(plist, OLD_PLIST);
-    const { ctx } = fixture(home, {
+    const { ctx } = recordingContext(home, {
       "print gui": { code: 0, stdout: "state = running", stderr: "" },
       "print-disabled": { code: 0, stdout: "", stderr: "" },
       "bootstrap ": { code: 1, stdout: "", stderr: "Bootstrap failed" },
@@ -318,9 +295,7 @@ describe("macOS LaunchAgent rollback coverage", () => {
 
   it("restores a persistent disabled override that exists without a plist", async () => {
     const home = await tempDir();
-    const { ctx, calls } = fixture(home, {
-      // No plist on disk, but the service carries a persistent disabled
-      // override in the gui domain (survives plist removal and reboots).
+    const { ctx, calls } = recordingContext(home, {
       "print gui": { code: 113, stdout: "", stderr: "Could not find service" },
       "print-disabled": {
         code: 0,

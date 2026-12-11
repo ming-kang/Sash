@@ -72,8 +72,6 @@ it("rejects malformed registry query output", () => {
 });
 
 it("falls back to the PowerShell inspection when reg.exe output is lossy", async (t) => {
-  // reg.exe cannot represent every Unicode code point; both replacement characters
-  // and question marks mark output that must not be trusted.
   const cases = [
     [
       "replacement characters",

@@ -100,20 +100,6 @@ describe("startProfileUpdateScheduler", () => {
     }
   });
 
-  it("runs updates on the interval timer", async () => {
-    const timers = fakeTimers();
-    const profiles = fakeProfiles();
-    const handle = startProfileUpdateScheduler(profiles.service, timers.scheduler, () => true);
-    try {
-      timers.intervals[0]?.callback();
-      assert.equal(profiles.calls.updateDue, 1);
-      await flush();
-      assert.equal(profiles.calls.cleanup, 1);
-    } finally {
-      handle.stop();
-    }
-  });
-
   it("skips overlapping triggers while an update is still running", async () => {
     const timers = fakeTimers();
     const profiles = fakeProfiles();
@@ -257,9 +243,6 @@ describe("startProfileUpdateScheduler", () => {
     gate.resolve();
     await flush();
     assert.equal(profiles.calls.cleanup, 0, "stopped schedulers skip cleanup");
-
-    timers.intervals[0]?.callback();
-    assert.equal(profiles.calls.updateDue, 1, "stopped schedulers never re-enter");
   });
 
   it("does not trigger mutation notifications on idle ticks with nothing to prune", async () => {

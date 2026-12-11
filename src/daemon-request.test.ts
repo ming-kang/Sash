@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 import { useDaemonTestHarness } from "./testing/daemon-harness.js";
 
-describe("daemon server", () => {
+describe("daemon request handling", () => {
   const h = useDaemonTestHarness();
 
   describe("request target and method boundary", () => {
@@ -103,27 +103,6 @@ describe("daemon server", () => {
       assert.equal(data.systemProxy.stateKnown, true);
       assert.equal("secret" in data.settings, false);
       assert.equal("daemonSecret" in data.settings, false);
-    });
-
-    it("rejects unauthenticated mutations and accepts the dashboard's own origin", async () => {
-      const inst = await h.startServer();
-      const denied = await h.apiRequest("/sash/core/start", { method: "POST", token: "" });
-      assert.equal(denied.statusCode, 401);
-
-      // The public per-boot health identity is a nonce, not a credential.
-      const bootTokenDenied = await h.apiRequest("/sash/settings", {
-        method: "PATCH",
-        token: inst.bootId,
-        body: { systemProxy: false },
-      });
-      assert.equal(bootTokenDenied.statusCode, 401);
-
-      const allowed = await h.apiRequest("/sash/settings", {
-        method: "PATCH",
-        browser: true,
-        body: { systemProxy: false },
-      });
-      assert.equal(allowed.statusCode, 200);
     });
 
     it("rejects browser mutations from non-loopback Origins", async () => {

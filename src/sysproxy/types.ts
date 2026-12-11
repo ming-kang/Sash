@@ -85,7 +85,6 @@ export interface SystemProxyRestoreSkip {
 }
 
 export interface SystemProxyRestoreResult {
-  /** Journal units that were NOT written: externally modified or gone. */
   skipped: SystemProxyRestoreSkip[];
 }
 

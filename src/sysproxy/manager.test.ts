@@ -66,8 +66,6 @@ class FakeBackend implements SystemProxyBackend {
     if (this.onApply) await this.onApply(next, this);
     else this.current = next;
   }
-  // Flat-field restore: write back each recorded original still holding
-  // Sash's target, skip fields changed outside Sash, then verify by capture.
   async restore(
     original: SystemProxySnapshot,
     target: SystemProxySnapshot,

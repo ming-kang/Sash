@@ -372,17 +372,13 @@ describe.skipIf(process.platform === "win32" || process.geteuid?.() === 0)(
       assert.throws(() => elevationCommand({ PATH: "" }), /needs pkexec/);
     });
 
-    it("ignores SASH_TUN_HELPER_AUTH in the environment it is given", () => {
+    it("ignores SASH_TUN_HELPER_AUTH and does not mutate the environment it is given", () => {
       const bin = binWith("pkexec", "sudo");
-      assert.deepEqual(elevationCommand({ PATH: bin, SASH_TUN_HELPER_AUTH: "sudo" }), {
+      const env = { PATH: bin, SASH_TUN_HELPER_AUTH: "sudo" };
+      assert.deepEqual(elevationCommand(env), {
         cmd: path.join(bin, "pkexec"),
         args: ["/bin/sh", "-s"],
       });
-    });
-
-    it("does not mutate the environment it is given", () => {
-      const bin = binWith("pkexec", "sudo");
-      const env = { PATH: bin, SASH_TUN_HELPER_AUTH: "sudo" };
       elevationCommand(env, "sudo");
       assert.deepEqual(env, { PATH: bin, SASH_TUN_HELPER_AUTH: "sudo" });
     });
@@ -429,13 +425,9 @@ describe("resolveHelperAuth", () => {
   });
 
   it("ignores an invalid environment value instead of overriding the stored preference", () => {
-    assert.equal(
-      resolveHelperAuth(layoutWithStoredHelperAuth("sudo\n"), {
-        PATH: "",
-        SASH_TUN_HELPER_AUTH: "typo",
-      }),
-      "sudo",
-    );
+    const env = { PATH: "", SASH_TUN_HELPER_AUTH: "typo" };
+    assert.equal(resolveHelperAuth(layoutWithStoredHelperAuth("sudo\n"), env), "sudo");
+    assert.deepEqual(env, { PATH: "", SASH_TUN_HELPER_AUTH: "typo" });
     assert.equal(
       resolveHelperAuth(layoutWithCore(), { PATH: "", SASH_TUN_HELPER_AUTH: "typo" }),
       undefined,
@@ -456,12 +448,6 @@ describe("resolveHelperAuth", () => {
       undefined,
     );
     assert.equal(resolveHelperAuth(layoutWithCore(), { PATH: "" }), undefined);
-  });
-
-  it("resolves without re-encoding or mutating the environment", () => {
-    const env = { PATH: "", SASH_TUN_HELPER_AUTH: "typo" };
-    assert.equal(resolveHelperAuth(layoutWithStoredHelperAuth("sudo\n"), env), "sudo");
-    assert.deepEqual(env, { PATH: "", SASH_TUN_HELPER_AUTH: "typo" });
   });
 });
 

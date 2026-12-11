@@ -24,7 +24,6 @@ describe.skipIf(process.platform === "win32")("linux autostart (XDG)", () => {
     const { ctx } = testAutostartContext(t, "linux");
     const text = linuxDesktopEntry(ctx);
     const execLine = text.split("\n").find((line) => line.startsWith("Exec="));
-    // The data dir itself contains a space in the fixture.
     assert.ok(execLine?.includes(`"${ctx.entryPath}"`) || execLine?.includes(ctx.entryPath));
   });
 

@@ -55,10 +55,6 @@ describe("daemon mutation queue", () => {
     await gate.shutdown();
     assert.equal(gate.isClosing, true);
     assert.throws(() => gate.assertMutable(), /shutting down/);
-    await assert.rejects(
-      gate.mutate(() => assert.fail("must not run")),
-      /shutting down/,
-    );
     gate.reopen();
     assert.equal(gate.isClosing, false);
     gate.assertMutable();

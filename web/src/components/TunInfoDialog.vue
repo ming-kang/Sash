@@ -197,7 +197,7 @@ async function save(): Promise<void> {
 const installable = computed(
   () => props.helper?.state === "missing" || props.helper?.state === "stale",
 );
-// Platform-specific reason (another data folder, old protocol, ...), shown on hover.
+// Platform-specific reason (another data folder, old protocol, ...).
 const detail = computed(() =>
   props.helper && props.helper.state !== "unsupported" ? (props.helper.detail ?? "") : "",
 );

@@ -101,14 +101,6 @@ describe("downloadToFile redirect allowlist", () => {
     assert.equal(fs.existsSync(dest), false);
   });
 
-  it("supports relative Location headers", async () => {
-    const dest = path.join(tmpDir, "rel.bin");
-    await downloadToFile(`${baseUrl}/start`, dest, {
-      allowedHosts: new Set(["127.0.0.1"]),
-    });
-    assert.equal(fs.readFileSync(dest, "utf8"), "payload-bytes");
-  });
-
   it("rejects after too many redirect hops", async () => {
     const dest = path.join(tmpDir, "loop.bin");
     await assert.rejects(

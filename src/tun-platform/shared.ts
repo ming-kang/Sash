@@ -9,7 +9,6 @@ export async function requireCoreFile(layout: SashLayout): Promise<void> {
     );
 }
 
-/** POSIX single-quoted shell literal. */
 export function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }

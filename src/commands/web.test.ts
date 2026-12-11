@@ -84,12 +84,6 @@ test("--json emits the dashboard URL without opening a browser or printing human
     assert.deepEqual(JSON.parse(output), { url: DASHBOARD });
     assert.deepEqual(f.events, ["management"]);
     assert.deepEqual(f.logs, []);
-
-    output = "";
-    await runWeb({ noOpen: true, json: true }, f.deps);
-    assert.deepEqual(JSON.parse(output), { url: DASHBOARD });
-    assert.deepEqual(f.events, ["management", "management"]);
-    assert.deepEqual(f.logs, []);
   } finally {
     write.mockRestore();
   }

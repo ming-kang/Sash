@@ -31,7 +31,6 @@ export interface StartAbort {
   ended: boolean;
 }
 
-/** One launched Core, from launch until it ends or is released. */
 export interface RunningCore {
   readonly pid: number;
   readonly startedAt: string;

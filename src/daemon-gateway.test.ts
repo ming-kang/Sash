@@ -5,7 +5,7 @@ import type { Duplex } from "node:stream";
 import { describe, it } from "vitest";
 import { useDaemonTestHarness } from "./testing/daemon-harness.js";
 
-describe("daemon server", () => {
+describe("daemon gateway", () => {
   const h = useDaemonTestHarness();
 
   describe("/core/api/* reverse proxy", () => {

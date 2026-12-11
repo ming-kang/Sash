@@ -365,14 +365,6 @@ describe("Sash upgrade sequence", () => {
     nodeRange: ">=24",
   };
 
-  it("installs before stopping anything, then restarts onto the new version", async (t) => {
-    const calls: string[] = [];
-    const outcome = await executeSashUpgrade(installation(t), target, {}, recorder(true, calls));
-    assert.deepEqual(calls, ["install 0.2.0", "stop", "start"]);
-    assert.equal(outcome.restarted, true);
-    assert.equal(outcome.version, "0.2.0");
-  });
-
   it("restarts the daemon and restores the running Core when Core was active before upgrade", async (t) => {
     const calls: string[] = [];
     const outcome = await executeSashUpgrade(

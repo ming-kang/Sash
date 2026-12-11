@@ -688,7 +688,6 @@ func TestResolverInstallsInterfacePermits(t *testing.T) {
 	if err := core.start(startOptions{guard: true, device: "Meta"}); err != nil {
 		t.Fatal(err)
 	}
-	// Resolved synchronously at install time: no resolver needed.
 	if guard.state().InterfaceIndex != 12 {
 		t.Fatalf("interface index %+v", guard.state())
 	}

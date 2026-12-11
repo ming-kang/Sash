@@ -3,7 +3,6 @@ import { setProfiles, store } from "./state.js";
 
 let syncing: Promise<void> | null = null;
 
-/** Whether the stored profile snapshot lags the adopted daemon status. */
 export function profilesSyncNeeded(): boolean {
   const status = store.status;
   return Boolean(

@@ -28,7 +28,6 @@ export interface HostedCore {
 }
 
 export interface TunInstallOptions {
-  /** Transport for any download the installation needs. */
   proxyUri?: string;
   /** Linux elevation mechanism explicitly chosen for this invocation. */
   helperAuth?: TunHelperAuth;
@@ -66,7 +65,6 @@ const MECHANISM_NAMES: Record<TunPrivilegeMechanism, string> = {
   capabilities: "Core capabilities",
 };
 
-/** One-line helper state for the CLI and doctor. */
 export function describeTunHelper(helper: TunHelperStatus): string {
   if (helper.state === "unsupported") return "Not available on this platform";
   const reason = helper.detail ? ` (${helper.detail})` : "";

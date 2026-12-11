@@ -243,26 +243,6 @@ describe("runtime event subscription", () => {
     }
   });
 
-  it("refreshes the newly visible resources on route changes", async () => {
-    const channel = eventChannel();
-    api.events = channel.factory;
-    const stop = startRuntimeEvents(INTERVAL_MS);
-    try {
-      await flush();
-      channel.streams[0]?.send(runtimeStatus(0));
-      await flush();
-      assert.equal(resourceReads.rules, 0);
-
-      await router.push({ name: "rules" });
-      await nextTick();
-      await flush();
-      assert.equal(resourceReads.rules, 1, "rules load for the rules page");
-      assert.deepEqual(resourceReads, { configs: 1, proxies: 1, rules: 1, connections: 1 });
-    } finally {
-      stop();
-    }
-  });
-
   it("refreshes dynamic Overview resources when returning without reloading rules", async () => {
     const channel = eventChannel();
     api.events = channel.factory;
@@ -277,6 +257,7 @@ describe("runtime event subscription", () => {
       await nextTick();
       await flush();
       assert.equal(resourceReads.rules, 1);
+      assert.deepEqual(resourceReads, { configs: 1, proxies: 1, rules: 1, connections: 1 });
       await router.push({ name: "profiles" });
       await nextTick();
       await flush();

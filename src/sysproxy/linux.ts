@@ -438,7 +438,6 @@ function valuesMatch(left: PosixSystemProxySnapshot, right: PosixSystemProxySnap
   );
 }
 
-/** One managed key matches a snapshot by value AND (KDE) presence. */
 function linuxSnapshotKeyEqual(
   left: PosixSystemProxySnapshot,
   right: PosixSystemProxySnapshot,
@@ -452,7 +451,6 @@ function linuxSnapshotKeyEqual(
 
 const KDE_MANAGED_KEY_SET = new Set<string>(KDE_MANAGED_KEYS);
 
-/** Setting location shown in skip reports: KDE's group/key, gsettings' schema + leaf. */
 function linuxKeyService(key: string): string {
   if (KDE_MANAGED_KEY_SET.has(key)) return key;
   const dot = key.indexOf(".");
@@ -462,7 +460,6 @@ function linuxKeyService(key: string): string {
 }
 
 interface LinuxRestorePlan {
-  /** Original values for just the keys to write, with restore metadata. */
   writes: SnapshotValues;
   keys: string[];
   skipped: SystemProxyRestoreSkip[];

@@ -4,7 +4,6 @@ import type { CoreDelayResult } from "../core-delay.js";
 import type { GeoxMirrorSet } from "../mihomo-config.js";
 import type { SashLayout } from "../paths.js";
 
-/** Process, configuration-check and controller operations provided by the managed Core. */
 export interface CoreEngine {
   readonly id: string;
   spawnArguments(layout: SashLayout): string[];

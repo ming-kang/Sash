@@ -281,7 +281,6 @@ describe("linux SystemProxyManager — GNOME on/off", () => {
       assert.equal(gsettings["org.gnome.system.proxy.http port"], "17890");
       assert.equal((await manager.inspect()).applied, true);
 
-      // release: every changed key is written back to its captured raw.
       await manager.release();
       assert.equal(gsettings["org.gnome.system.proxy mode"], "'none'");
       assert.equal(gsettings["org.gnome.system.proxy.http port"], "0");

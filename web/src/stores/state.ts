@@ -111,7 +111,6 @@ export const useAppStore = defineStore("app", { state: initialState });
 export const pinia = createPinia();
 setActivePinia(pinia);
 
-// Plain-object alias for the same reactive state; prefer useAppStore() in new code.
 export const store: StoreState = useAppStore().$state;
 
 export function isCoreHealthy(status: SashStatus | null): boolean {

@@ -29,7 +29,6 @@ import type { DaemonScheduler } from "./scheduler.js";
 export interface DaemonDeps {
   layout: SashLayout;
   packageRoot?: string;
-  /** Serves the dashboard from this directory instead of the package's own. */
   uiDir?: string;
   state?: SashStateStore;
   settings?: SashSettings;

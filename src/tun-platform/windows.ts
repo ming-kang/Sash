@@ -43,7 +43,6 @@ export interface WindowsGuardStatus {
   interfaceIndex?: number;
 }
 
-/** The kill switch picture a status reply carries, for doctor and status surfaces. */
 export function guardFromReply(reply: HelperReply): WindowsGuardStatus {
   if (reply.protocol < HELPER_PROTOCOL) return { supported: false, active: false };
   return {

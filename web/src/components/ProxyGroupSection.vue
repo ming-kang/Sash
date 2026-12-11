@@ -198,7 +198,6 @@ const visibleMembers = computed(() => {
       status,
     });
   }
-  // Stable sorting leaves equal, failed and untested entries in source order.
   return sortByLatency.value ? members.sort((a, b) => a.rank - b.rank) : members;
 });
 

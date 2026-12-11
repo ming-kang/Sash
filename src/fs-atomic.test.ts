@@ -87,6 +87,7 @@ describe("fs-atomic", () => {
 
       assert.equal(fs.existsSync(target), true);
       assert.equal(fs.readFileSync(target, "utf8"), content);
+      assert.deepEqual(fs.readdirSync(tmpDir), ["test.txt"]);
     });
 
     it("writes Buffer data accurately to target file", () => {
@@ -128,15 +129,6 @@ describe("fs-atomic", () => {
 
       atomicWriteFileSync(target, secondContent);
       assert.equal(fs.readFileSync(target, "utf8"), secondContent);
-    });
-
-    it("cleans up temporary files and leaves only the target file", () => {
-      const target = path.join(tmpDir, "clean.txt");
-      atomicWriteFileSync(target, "clean data");
-
-      const files = fs.readdirSync(tmpDir);
-      assert.equal(files.length, 1);
-      assert.equal(files[0], "clean.txt");
     });
   });
 

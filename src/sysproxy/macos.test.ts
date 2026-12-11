@@ -361,7 +361,6 @@ describe("macOS system proxy restore through SystemProxyManager", () => {
     installFixture();
     const { manager: mgr, journalFile } = await manager();
     await mgr.apply({ port: 7897 });
-    // Simulate the network switch: Wi-Fi drops its IP, Ethernet comes up.
     (services["Wi-Fi"] as FixtureService).ip = "";
     (services.Ethernet as FixtureService).ip = "10.0.0.2";
     calls.length = 0;
@@ -507,7 +506,7 @@ describe("macOS system proxy restore through SystemProxyManager", () => {
     await mgr.apply({ port: 7897 });
     await assert.rejects(mgr.release());
     const wifi = services["Wi-Fi"] as FixtureService;
-    assert.equal(wifi.webProxy.enabled, true); // implicit enable survived
+    assert.equal(wifi.webProxy.enabled, true);
     assert.equal(wifi.webProxy.server, "10.0.0.9");
     assert.equal(fs.existsSync(journalFile), true);
     failState = false;

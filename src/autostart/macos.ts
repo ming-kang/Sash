@@ -124,7 +124,7 @@ export function macosAutostart(ctx: AutostartContext): AutostartBackend {
           `gui/${uid}/${MACOS_AUTOSTART_LABEL}`,
         ]);
         if (bootout.code !== 0 && before === "loaded") {
-          requireCommandSuccess(bootout); // failed AND still loaded: report
+          requireCommandSuccess(bootout);
         }
         await fsp.rm(file, { force: true });
         return;
@@ -215,9 +215,6 @@ export function macosAutostart(ctx: AutostartContext): AutostartBackend {
             );
           }
         }
-        // A disabled override persists in the gui domain without a plist:
-        // restore it whenever the service was disabled before, whether or
-        // not a plist existed.
         if (wasDisabled === true) {
           await rollbackRun(["disable", `gui/${uid}/${MACOS_AUTOSTART_LABEL}`]);
         }

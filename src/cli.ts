@@ -333,7 +333,6 @@ const summaries: Record<string, string> = {
   upgrade: "Upgrade Sash through npm",
   logs: "Show logs",
   doctor: "Diagnose setup and runtime issues",
-  version: "Show the Sash version",
 };
 const helpDetails: Record<string, string> = {
   start: "If Sash and Core are already running, leave them running.",

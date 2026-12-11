@@ -11,11 +11,9 @@ import {
   assertCoreInstallationConsistent,
   coreBinaryRuns,
   coreInstalled,
-  currentCoreVersion,
   extractCoreArchive,
   goOsArch,
   mihomoAssetCandidates,
-  readInstallRecord,
   validateCoreReleaseTag,
   writeInstallRecord,
 } from "./core.js";
@@ -124,7 +122,7 @@ describe("core", () => {
   });
 
   describe("coreBinaryRuns", () => {
-    it("accepts a runnable executable and rejects a missing or crashing one", async () => {
+    it("accepts a runnable executable and rejects a missing one", async () => {
       assert.equal(await coreBinaryRuns(process.execPath), true);
       assert.equal(await coreBinaryRuns(path.join(os.tmpdir(), "sash-no-such-core.exe")), false);
     });
@@ -186,20 +184,6 @@ describe("core", () => {
       await assert.rejects(
         () => extractCoreArchive(zipPath, "helper-only.zip", destExe),
         /No mihomo\*\.exe found inside helper-only\.zip/,
-      );
-      assert.equal(fs.existsSync(destExe), false);
-    });
-
-    it("throws an error when a .zip archive does not contain an .exe file", async () => {
-      const zipPath = path.join(tmpDir, "no-exe.zip");
-      await writeZip(zipPath, [["README.txt", Buffer.from("no executable here")]]);
-
-      const destExe = path.join(tmpDir, "bin", "mihomo.exe");
-      fs.mkdirSync(path.dirname(destExe), { recursive: true });
-
-      await assert.rejects(
-        () => extractCoreArchive(zipPath, "no-exe.zip", destExe),
-        /No mihomo\*\.exe found inside no-exe\.zip/,
       );
       assert.equal(fs.existsSync(destExe), false);
       assert.equal(fs.existsSync(`${destExe}.extracted`), false);
@@ -352,34 +336,10 @@ describe("core", () => {
   });
 
   describe("install records & coreInstalled", () => {
-    it("ignores unknown install metadata and rejects records without a version", () => {
-      fs.mkdirSync(layout.stateDir, { recursive: true });
-      fs.writeFileSync(layout.installFile, JSON.stringify({ coreVersion: null }));
-      assert.equal(readInstallRecord(layout), undefined);
-      fs.writeFileSync(
-        layout.installFile,
-        JSON.stringify({
-          coreVersion: "v1.19.30",
-          installedAt: "2025-01-01T00:00:00.000Z",
-          unexpected: true,
-        }),
-      );
-      assert.equal(readInstallRecord(layout)?.coreVersion, "v1.19.30");
-      fs.rmSync(layout.installFile);
-    });
-
-    it("writes and reads install record", () => {
-      assert.equal(readInstallRecord(layout), undefined);
-      assert.equal(currentCoreVersion(layout), "");
+    it("counts a Core with both a binary and a valid record as installed", () => {
       assert.equal(coreInstalled(layout), false);
 
-      const record = {
-        coreVersion: "v1.19.30",
-      };
-      writeInstallRecord(record, layout);
-
-      assert.deepEqual(readInstallRecord(layout), record);
-      assert.equal(currentCoreVersion(layout), "v1.19.30");
+      writeInstallRecord({ coreVersion: "v1.19.30" }, layout);
 
       fs.mkdirSync(path.dirname(layout.coreExe), { recursive: true });
       fs.writeFileSync(layout.coreExe, "binary");

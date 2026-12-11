@@ -86,10 +86,6 @@ export interface ProxyDisplayGroup {
   selectable: boolean;
 }
 
-/**
- * Rule mode lists selector groups before automatic ones and hides GLOBAL,
- * which only appears (and is always selectable) while global mode is active.
- */
 export function proxyDisplayGroups(
   mode: RoutingMode,
   proxies: Record<string, ProxyItem>,

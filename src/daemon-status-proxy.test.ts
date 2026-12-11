@@ -7,7 +7,7 @@ import type { CoreState, CoreSupervisor } from "./supervisor.js";
 import type { SystemProxyController } from "./sysproxy/manager.js";
 import { useDaemonTestHarness } from "./testing/daemon-harness.js";
 
-describe("daemon server", () => {
+describe("daemon status and system proxy", () => {
   const h = useDaemonTestHarness();
 
   describe("GET /sash/status", () => {

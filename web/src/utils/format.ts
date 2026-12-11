@@ -18,7 +18,6 @@ export function formatSpeed(bytesPerSec: number): string {
   return `${formatBytes(bytesPerSec)}/s`;
 }
 
-/** Uptime as HH:MM:SS, day-prefixed past 24 hours. */
 export function formatUptime(startIso: string | undefined, now = Date.now()): string {
   const start = startIso ? new Date(startIso).getTime() : Number.NaN;
   if (!Number.isFinite(start)) return "--:--:--";

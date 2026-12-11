@@ -9,7 +9,7 @@ import { serveStaticUi } from "./daemon/static.js";
 import { atomicWriteFileSync } from "./fs-atomic.js";
 import { useDaemonTestHarness } from "./testing/daemon-harness.js";
 
-describe("daemon server", () => {
+describe("daemon web UI", () => {
   const h = useDaemonTestHarness();
 
   /** A dashboard build injected in place of the package's own `dist/ui`. */

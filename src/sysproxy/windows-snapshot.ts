@@ -49,7 +49,7 @@ export function parseSystemProxySnapshot(value: unknown): WindowsSystemProxySnap
 }
 
 /** WinINet PROXY_TYPE_* bits — the only flag bits that encode user intent. */
-const CONNECTION_FLAG_MASK = 0x0f; // DIRECT | PROXY | AUTO_PROXY_URL | AUTO_DETECT
+const CONNECTION_FLAG_MASK = 0x0f;
 
 export interface ConnectionBlobSemantics {
   flags: number;
@@ -218,7 +218,6 @@ export interface WindowsConnectionLine {
   data: string;
 }
 
-/** One `name TYPE data` value line from a `reg query` response; null for anything else. */
 export function parseWindowsConnectionLine(line: string): WindowsConnectionLine | null {
   const match = line.match(/^\s+(.+?)\s+(REG_[A-Z0-9_]+)(?:\s+(.*?))?\s*$/i);
   const name = match?.[1]?.trim();

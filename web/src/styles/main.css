@@ -234,7 +234,6 @@ body {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
-/* Thumb stays hidden until the area is scrolled or its scrollbar is dragged. */
 ::-webkit-scrollbar-thumb {
   background: transparent;
   border-radius: var(--radius-full);
@@ -369,8 +368,6 @@ textarea:disabled {
 .btn:disabled {
   opacity: 0.46;
 }
-/* Flat fill: a solid accent with a whisper of shadow; hover deepens the
-   color, active presses flat. */
 .btn-primary {
   background: var(--accent);
   box-shadow: 0 1px 2px var(--accent-shadow);
@@ -783,7 +780,6 @@ html[data-theme="dark"] .log-pane {
   }
 }
 
-/* Skeleton placeholder — Devin's ds-skeleton-pulse is a plain opacity pulse. */
 .skeleton {
   display: block;
   height: 14px;

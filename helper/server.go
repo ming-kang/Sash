@@ -127,7 +127,6 @@ func (h *helper) serve() {
 	}
 }
 
-// handle answers exactly one request line per connection.
 func (h *helper) handle(conn net.Conn) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(stopTimeout + 20*time.Second))

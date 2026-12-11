@@ -119,8 +119,8 @@ func (h *coreHost) adopt(pid int) error {
 	return nil
 }
 
-// stop terminates the Core. Windows has no signal the Core could handle;
-// its TUN adapter and routes disappear with the process.
+// Windows has no signal the Core could handle; its TUN adapter and routes
+// disappear with the process.
 func (h *coreHost) stop() error {
 	h.op.Lock()
 	defer h.op.Unlock()

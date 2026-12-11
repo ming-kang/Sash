@@ -133,10 +133,9 @@ export class PluginRegistry {
     return plugins;
   }
 
-  // The timeout bounds how long the daemon waits on a hook's result; it
-  // cannot preempt a synchronously looping hook, which still runs on the
-  // daemon thread. Plugins are trusted code, so this guards async stalls,
-  // not hostile code.
+  // The timeout bounds waiting on a hook's result; it cannot preempt a
+  // synchronously looping hook, which still runs on the daemon thread.
+  // Plugins are trusted code, so this guards async stalls, not hostile code.
   private withTimeout<T>(value: T | Promise<T>, label: string): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
@@ -151,12 +150,10 @@ export class PluginRegistry {
   }
 
   /**
-   * Run every loaded onGenerate hook in sorted-file order. Each hook receives
-   * a clone of the current document so a failing plugin cannot corrupt state
-   * for the plugins after it; the shared context is deep-frozen so a plugin
-   * cannot leak mutations into the hooks that run after it. Failures are
-   * logged and skipped. When no plugin exports onGenerate the input is
-   * returned untouched — callers can skip serializing by comparing identity.
+   * Each hook receives a clone and the shared context is deep-frozen, so
+   * failures or mutations cannot leak into later hooks. When no plugin
+   * exports onGenerate the input is returned untouched — callers can skip
+   * serializing by comparing identity.
    */
   async applyGenerated(
     config: Record<string, unknown>,
