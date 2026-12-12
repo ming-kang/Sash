@@ -198,14 +198,15 @@ class SpawnedCore implements RunningCore {
     return this.control.kill(this.pid, { timeoutMs, verify: () => this.identity() });
   }
 
-  private async identity(): Promise<ProcessIdentity> {
+  // The OS cannot reuse a child's PID before Node reaps it and records its
+  // exit, so the live handle proves identity without an OS lookup, which on
+  // Windows is a PowerShell launch that can exceed its timeout under load.
+  private identity(): ProcessIdentity {
     const { child } = this;
     if (this.ended) return "mismatch";
     if (child.exitCode !== null && child.exitCode !== undefined) return "mismatch";
     if (child.signalCode !== null && child.signalCode !== undefined) return "mismatch";
-    if (!this.isAlive()) return "mismatch";
-    const identity = await this.control.classifyIdentity(this.pid, this.control.layout.coreExe);
-    return !this.ended && this.isAlive() ? identity : "mismatch";
+    return this.isAlive() ? "match" : "mismatch";
   }
 }
 

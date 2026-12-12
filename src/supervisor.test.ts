@@ -10,7 +10,7 @@ import { test, vi } from "vitest";
 import { type CoreRunnerOptions, createCoreRunner } from "./core-runner.js";
 import { mihomoEngine } from "./engine/index.js";
 import { sashLayout } from "./paths.js";
-import { classifyProcessIdentityAsync, readPidRecord, writePidRecord } from "./process.js";
+import { type KillProcessOptions, readPidRecord, writePidRecord } from "./process.js";
 import { DEFAULT_SETTINGS } from "./settings.js";
 import {
   CORE_LOG_ROTATE_BYTES,
@@ -77,7 +77,6 @@ test("restart: stale exit event from the replaced core does not clobber the new 
     settings: () => settings,
     engine: mihomoEngine,
     spawnFn,
-    classifyIdentityFn: (pid) => classifyProcessIdentityAsync(pid, process.execPath),
     waitHealthyMs: 8000,
     onExit: () => {
       exitCalls += 1;
@@ -122,7 +121,7 @@ test("restart: stale exit event from the replaced core does not clobber the new 
   }
 });
 
-test("stop preserves Core ownership when termination cannot be confirmed", async () => {
+test("stop verifies its Core by child handle and preserves ownership when termination fails", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "sash-supervisor-stop-test-"));
   const layout = sashLayout(root);
   fs.mkdirSync(path.dirname(layout.coreExe), { recursive: true });
@@ -143,19 +142,18 @@ test("stop preserves Core ownership when termination cannot be confirmed", async
   const port = (server.address() as AddressInfo).port;
   const fakeChild = Object.assign(new EventEmitter(), { pid: 4242 }) as ChildProcess;
   const settings = { ...DEFAULT_SETTINGS, controller: `127.0.0.1:${port}` };
+  let verify: KillProcessOptions["verify"] | undefined;
   const supervisor = createSupervisor({
     layout,
     settings: () => settings,
     engine: mihomoEngine,
     spawnFn: () => fakeChild,
     isAliveFn: (pid) => pid === fakeChild.pid,
-    classifyIdentityFn: async (pid, exe) => {
-      assert.equal(pid, fakeChild.pid);
-      assert.equal(exe, layout.coreExe);
-      return "unknown" as const;
+    classifyIdentityFn: () => {
+      throw new Error("a spawned Core must not need an OS identity lookup");
     },
     killFn: async (_pid, options) => {
-      assert.equal(await options.verify(), "unknown");
+      verify = options.verify;
       return false;
     },
   });
@@ -163,8 +161,12 @@ test("stop preserves Core ownership when termination cannot be confirmed", async
   try {
     await supervisor.start();
     await assert.rejects(supervisor.stop(), /still running after termination attempt/);
+    assert.equal(await verify?.(), "match");
     assert.equal(supervisor.isRunning(), true);
     assert.equal(readPidRecord(layout.pidFile)?.pid, fakeChild.pid);
+
+    fakeChild.emit("exit", 0, null);
+    assert.equal(await verify?.(), "mismatch");
   } finally {
     server.close();
     fs.rmSync(root, { recursive: true, force: true });

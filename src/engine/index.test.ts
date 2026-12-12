@@ -7,7 +7,6 @@ import { describe, it } from "vitest";
 import { createCoreRunner } from "../core-runner.js";
 import { GEOX_MIRROR_SETS } from "../mihomo-config.js";
 import { sashLayout } from "../paths.js";
-import { classifyProcessIdentityAsync } from "../process.js";
 import { RuntimeLifecycle } from "../runtime-lifecycle.js";
 import { DEFAULT_SETTINGS } from "../settings.js";
 import { CoreSupervisor } from "../supervisor.js";
@@ -111,7 +110,6 @@ describe("CoreEngine injection", () => {
           children.push(child);
           return child;
         },
-        classifyIdentityFn: (pid) => classifyProcessIdentityAsync(pid, process.execPath),
       }),
       waitHealthyMs: 8000,
     });
