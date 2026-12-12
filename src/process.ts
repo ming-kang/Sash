@@ -443,6 +443,9 @@ async function runTaskkill(pid: number, force: boolean): Promise<boolean> {
 export interface KillProcessOptions {
   timeoutMs?: number;
   verify: () => ProcessIdentity | Promise<ProcessIdentity>;
+  /** Ask the process to exit before forcing it. Off by default on Windows:
+   * taskkill without /F cannot end the windowless processes Sash manages. */
+  graceful?: boolean;
   isAliveFn?: (pid: number) => boolean;
   signalFn?: (pid: number, force: boolean) => Promise<boolean>;
   sleepFn?: (ms: number) => Promise<void>;
@@ -478,21 +481,21 @@ export async function killProcessGracefully(
   if (!(await processIdentityMatches(opts.verify))) return false;
 
   const totalTimeout = opts.timeoutMs ?? 10_000;
-  const graceMs = Math.min(5000, Math.floor(totalTimeout / 2));
-  const forceMs = Math.max(1000, totalTimeout - graceMs);
-  const gracefulOk = await signal(pid, false);
-  if (gracefulOk) {
-    const deadline = Date.now() + graceMs;
-    while (Date.now() < deadline && isAlive(pid)) await wait(200);
-  }
-
-  if (isAlive(pid)) {
+  let forceMs = Math.max(1000, totalTimeout);
+  if (opts.graceful ?? process.platform !== "win32") {
+    const graceMs = Math.min(5000, Math.floor(totalTimeout / 2));
+    forceMs = Math.max(1000, totalTimeout - graceMs);
+    if (await signal(pid, false)) {
+      const deadline = Date.now() + graceMs;
+      while (Date.now() < deadline && isAlive(pid)) await wait(200);
+    }
+    if (!isAlive(pid)) return true;
     if (!(await processIdentityMatches(opts.verify))) return false;
-    await signal(pid, true);
-    const hardDeadline = Date.now() + forceMs;
-    while (Date.now() < hardDeadline && isAlive(pid)) await wait(100);
   }
 
+  await signal(pid, true);
+  const hardDeadline = Date.now() + forceMs;
+  while (Date.now() < hardDeadline && isAlive(pid)) await wait(100);
   return !isAlive(pid);
 }
 

@@ -100,6 +100,7 @@ describe("process utilities", () => {
       const signals: boolean[] = [];
       const stopped = await killProcessGracefully(1234, {
         timeoutMs: 2,
+        graceful: true,
         verify: () => (++identityChecks === 1 ? "match" : "mismatch"),
         isAliveFn: () => true,
         signalFn: async (_pid, force) => {
@@ -112,6 +113,30 @@ describe("process utilities", () => {
       assert.equal(stopped, false);
       assert.ok(identityChecks >= 2);
       assert.deepEqual(signals, [false]);
+    });
+
+    it("forces termination after a single identity check when graceful exit is off", async () => {
+      let identityChecks = 0;
+      const signals: boolean[] = [];
+      let alive = true;
+      const stopped = await killProcessGracefully(1234, {
+        graceful: false,
+        verify: () => {
+          identityChecks++;
+          return "match";
+        },
+        isAliveFn: () => alive,
+        signalFn: async (_pid, force) => {
+          signals.push(force);
+          alive = false;
+          return true;
+        },
+        sleepFn: async () => undefined,
+      });
+
+      assert.equal(stopped, true);
+      assert.equal(identityChecks, 1);
+      assert.deepEqual(signals, [true]);
     });
   });
 
