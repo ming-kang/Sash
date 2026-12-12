@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.8] - 2026-12-12
+
+### Fixed
+
+- Stopping or restarting Core on a heavily loaded Windows machine no longer fails with "Core process is still running after termination attempt": Sash now recognizes a Core it launched by its own process handle instead of a PowerShell lookup that could time out. A daemon that misses its startup deadline is cleaned up the same way.
+- Windows process identity lookups now allow up to 20 seconds, so a slow PowerShell launch no longer makes a stale daemon record report as unhealthy or keep a stale state lock from being reclaimed.
+- Windows termination goes straight to a forced `taskkill`: the windowless Core and daemon processes can never honor a graceful request, so stopping no longer waits on a request that always fails and checks process identity only once.
+
 ## [0.7.7] - 2026-12-09
 
 ### Added
