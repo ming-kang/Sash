@@ -250,13 +250,14 @@ async function spawnDaemonUnlocked(
     await sleep(waitMs);
   }
 
+  // An unreaped child still owns its PID, so no OS identity lookup is needed.
   const terminated = await killProcessGracefully(pid, {
     timeoutMs: 3000,
-    verify: async () =>
-      child.pid === pid &&
+    verify: () =>
       (child.exitCode === null || child.exitCode === undefined) &&
-      (child.signalCode === null || child.signalCode === undefined)
-        ? classifyProcessIdentityAsync(pid, process.execPath)
+      (child.signalCode === null || child.signalCode === undefined) &&
+      isProcessAlive(pid)
+        ? "match"
         : "mismatch",
   });
   const cleanup = terminated

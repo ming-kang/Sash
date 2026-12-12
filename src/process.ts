@@ -165,16 +165,24 @@ async function classifyLinuxProcess(
   return matchObservedPath(observed, expectedExe) ? "match" : "mismatch";
 }
 
+// Launching PowerShell takes ~10s on a saturated machine. A timeout makes the
+// identity "unknown", which callers must treat as a live foreign process.
+const WINDOWS_IMAGE_LOOKUP_TIMEOUT_MS = 20_000;
+
 async function windowsProcessImageAsync(pid: number): Promise<string> {
   const shell = windowsSystemExecutable(path.join("WindowsPowerShell", "v1.0", "powershell.exe"));
   const script = `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $p = Get-Process -Id ${pid} -ErrorAction Stop; if ($p.Path) { [Console]::Out.Write($p.Path) } else { [Console]::Out.Write($p.ProcessName) }`;
   return (
-    await runSanitizedCommandAsync(shell, [
-      "-NoProfile",
-      "-NonInteractive",
-      "-EncodedCommand",
-      Buffer.from(script, "utf16le").toString("base64"),
-    ])
+    await runSanitizedCommandAsync(
+      shell,
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-EncodedCommand",
+        Buffer.from(script, "utf16le").toString("base64"),
+      ],
+      { timeoutMs: WINDOWS_IMAGE_LOOKUP_TIMEOUT_MS },
+    )
   ).trim();
 }
 

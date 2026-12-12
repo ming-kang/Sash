@@ -84,7 +84,8 @@ describe("daemon ownership evaluation", () => {
       await new Promise<void>((resolve) => server?.close(() => resolve()));
       server = undefined;
     }
-    fs.rmSync(root, { recursive: true, force: true });
+    // Windows keeps a just-exited sashd's directory locked for a moment.
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
 
   it("accepts bounded daemon PID records and ignores extra fields", () => {
