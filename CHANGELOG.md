@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.9] - 2026-12-16
+
+### Changed
+
+- The Core release packaged for offline installs is now v1.19.35.
+
 ### Fixed
 
 - The dashboard and `sash update --check` no longer offer an older Core as an update (for example `v1.19.35 → v1.19.34`), and `sash update` no longer downgrades Core to it. This happened when the GitHub release API was rate-limited or unreachable and Sash fell back to the Core release recorded in its package. That release is now used only when no Core is installed, when you request it by tag, or when it is newer than the installed Core. Otherwise the check reports the GitHub error.
