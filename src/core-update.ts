@@ -312,6 +312,7 @@ export async function checkCoreUpdate(
   const current = currentCoreVersion(layout) || null;
   const { tag, assets, candidates } = await resolveCoreRelease({
     ...(options.version !== undefined ? { tag: options.version } : {}),
+    ...(current ? { installed: current } : {}),
     ...(options.signal !== undefined ? { signal: options.signal } : {}),
     ...(options.proxyUri !== undefined ? { proxyUri: options.proxyUri } : {}),
     ...(options.onProxyFallback !== undefined ? { onProxyFallback: options.onProxyFallback } : {}),

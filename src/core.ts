@@ -216,11 +216,12 @@ export interface CoreReleaseResolution {
  * machine; the staging path and the metadata-only check share it so their digest
  * and CPU-feature policy cannot drift apart. When the live release API is
  * unreachable, the packaged bootstrap manifest supplies the same metadata for
- * the one release it records.
+ * the one release it records, unless it would replace a newer `installed` Core.
  */
 export async function resolveCoreRelease(
   options: {
     tag?: string;
+    installed?: string;
     signal?: AbortSignal;
     proxyUri?: string;
     onProxyFallback?: ProxyFallbackListener;
@@ -254,7 +255,7 @@ export async function resolveCoreRelease(
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") throw error;
     const manifest = readBootstrapManifest();
-    if (manifest && (pinned === undefined || pinned === manifest.core.tag)) {
+    if (manifest && bootstrapCoreApplies(manifest.core.tag, pinned, options.installed)) {
       return {
         tag: manifest.core.tag,
         assets: manifestReleaseAssets(manifest.core),
@@ -264,6 +265,31 @@ export async function resolveCoreRelease(
     }
     throw explainCoreReleaseFailure(error);
   }
+}
+
+function bootstrapCoreApplies(
+  bootstrapTag: string,
+  pinned: string | undefined,
+  installed: string | undefined,
+): boolean {
+  if (pinned !== undefined) return pinned === bootstrapTag;
+  return !installed || isNewerCoreTag(bootstrapTag, installed);
+}
+
+function coreTagVersion(tag: string): number[] | undefined {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(tag);
+  return match ? match.slice(1).map(Number) : undefined;
+}
+
+function isNewerCoreTag(candidate: string, installed: string): boolean {
+  const next = coreTagVersion(candidate);
+  const current = coreTagVersion(installed);
+  if (!next || !current) return false;
+  for (const [index, part] of next.entries()) {
+    const other = current[index] ?? 0;
+    if (part !== other) return part > other;
+  }
+  return false;
 }
 
 export const OFFLINE_CORE_INSTALL_URL =

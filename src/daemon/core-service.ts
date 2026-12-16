@@ -435,8 +435,10 @@ export class CoreControlService {
         : await this.savedConfiguration();
       if (!configuration) throw new Error("Running Core configuration is unknown");
       setStage("resolving");
+      const installed = currentCoreVersion(layout);
       const release = await (this.options.resolveCoreReleaseFn ?? resolveCoreRelease)({
         ...(version !== undefined ? { tag: version } : {}),
+        ...(installed ? { installed } : {}),
         signal,
         ...(pinnedProxyUri !== undefined ? { proxyUri: pinnedProxyUri } : {}),
         onProxyFallback: (info) => {
@@ -447,7 +449,7 @@ export class CoreControlService {
         },
       });
       signal.throwIfAborted();
-      if (release.tag === currentCoreVersion(layout)) {
+      if (release.tag === installed) {
         progress.target = release.tag;
         return { version: release.tag, alreadyCurrent: true };
       }

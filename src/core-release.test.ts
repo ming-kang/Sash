@@ -133,6 +133,43 @@ describe("resolveCoreRelease manifest fallback", () => {
     await assert.rejects(resolveCoreRelease({ tag: "v1.0.0" }), /cannot reach GitHub/);
   });
 
+  it("never offers an older manifest release over the installed Core", async () => {
+    savedCoreVersion = process.env.SASH_CORE_VERSION;
+    delete process.env.SASH_CORE_VERSION;
+    savedManifest = process.env.SASH_BOOTSTRAP_MANIFEST;
+    writeManifest("v9.9.9");
+    const agent = new MockAgent();
+    agent.disableNetConnect();
+    vi.spyOn(proxyAwareDispatcher(), "dispatch").mockImplementation(agent.dispatch.bind(agent));
+    onTestFinished(() => agent.close());
+    agent
+      .get("https://github.com")
+      .intercept({ path: LATEST })
+      .reply(302, "", {
+        headers: { location: "https://github.com/MetaCubeX/mihomo/releases/tag/v9.9.10" },
+      });
+    agent
+      .get("https://api.github.com")
+      .intercept({ path: `${API_TAGS}/v9.9.10` })
+      .reply(403, { message: "API rate limit exceeded" })
+      .persist();
+    await assert.rejects(
+      resolveCoreRelease({ installed: "v9.9.10" }),
+      /GitHub API rate limit was reached/,
+    );
+  });
+
+  it("offers a newer manifest release over the installed Core", async () => {
+    savedCoreVersion = process.env.SASH_CORE_VERSION;
+    delete process.env.SASH_CORE_VERSION;
+    savedManifest = process.env.SASH_BOOTSTRAP_MANIFEST;
+    writeManifest("v9.9.9");
+    mockApiDown();
+    const resolved = await resolveCoreRelease({ installed: "v9.9.8" });
+    assert.equal(resolved.tag, "v9.9.9");
+    assert.equal(resolved.source, "pinned");
+  });
+
   it("still reports the offline guidance when no manifest is packaged", async () => {
     savedCoreVersion = process.env.SASH_CORE_VERSION;
     delete process.env.SASH_CORE_VERSION;
