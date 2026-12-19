@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { afterEach, beforeEach, describe, it } from "vitest";
+import { afterEach, beforeEach, describe, it, onTestFinished, vi } from "vitest";
 import {
   acquireStateLock,
   type StateLockRecord,
@@ -225,13 +225,18 @@ describe("state locks", () => {
     }
   });
 
-  it("reclaims a corrupt record left behind by an interrupted write", async () => {
+  function writeCorruptLock(ageMs: number): void {
     fs.mkdirSync(path.dirname(lockFile), { recursive: true });
     fs.writeFileSync(lockFile, "{ not valid JSON");
-    const past = new Date(Date.now() - 60_000);
-    fs.utimesSync(lockFile, past, past);
+    const { mtimeMs } = fs.statSync(lockFile);
+    const now = vi.spyOn(Date, "now").mockReturnValue(mtimeMs + ageMs);
+    onTestFinished(() => now.mockRestore());
+  }
 
-    const lease = await acquireStateLock(lockFile, { purpose: "replacement" });
+  it("reclaims a corrupt record left behind by an interrupted write", async () => {
+    writeCorruptLock(250);
+
+    const lease = await acquireStateLock(lockFile, { purpose: "replacement", timeoutMs: 0 });
     try {
       assert.equal(lease.record.purpose, "replacement");
     } finally {
@@ -240,8 +245,7 @@ describe("state locks", () => {
   });
 
   it("leaves a record that may still be mid-write alone", async () => {
-    fs.mkdirSync(path.dirname(lockFile), { recursive: true });
-    fs.writeFileSync(lockFile, "{ not valid JSON");
+    writeCorruptLock(249);
 
     await assert.rejects(acquireStateLock(lockFile, { purpose: "blocked", timeoutMs: 0 }), /busy/);
     assert.equal(fs.readFileSync(lockFile, "utf8"), "{ not valid JSON");
