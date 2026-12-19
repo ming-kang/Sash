@@ -72,7 +72,8 @@
     "js-beautify": {
       "editorconfig": "^4.0.1",
       "glob": "^14.0.6"
-    }
+    },
+    "minimatch": "^11.0.18"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.5",
@@ -103,7 +104,7 @@
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.76.0",
     "undici": "^8.12.3",
-    "vite": "^8.2.2",
+    "vite": "^8.4.4",
     "vitest": "^5.1.1",
     "vue": "^3.5.42",
     "vue-i18n": "^11.4.23",
