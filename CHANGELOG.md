@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, `sash logs --follow` no longer skips the start of a rotated log when two distinct file IDs round to the same JavaScript number.
+
 ## [0.7.9] - 2026-12-16
 
 ### Changed

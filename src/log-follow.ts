@@ -9,8 +9,12 @@ export interface LogFileCursor {
   offset: number;
 }
 
-export function fileIdentity(stat: fs.Stats): string {
-  return `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`;
+function logFileStat(fd: number, file: string): { identity: string; size: number } {
+  const stat = fs.fstatSync(fd, { bigint: true });
+  if (!stat.isFile()) throw new Error(`Log path is not a regular file: ${file}`);
+  const size = Number(stat.size);
+  if (!Number.isSafeInteger(size)) throw new Error(`Log file too large: ${file}`);
+  return { identity: `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`, size };
 }
 
 export function readLogTail(
@@ -21,10 +25,9 @@ export function readLogTail(
   let fd: number | undefined;
   try {
     fd = fs.openSync(file, "r");
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile()) throw new Error(`Log path is not a regular file: ${file}`);
-    const cursor = { identity: fileIdentity(stat), offset: stat.size };
-    let position = stat.size;
+    const { identity, size } = logFileStat(fd, file);
+    const cursor = { identity, offset: size };
+    let position = size;
     let pending = "";
     const lines: string[] = [];
     while (position > 0 && lines.length < lineCount) {
@@ -94,9 +97,8 @@ export function logCursorAtEnd(file: string): LogFileCursor {
   let fd: number | undefined;
   try {
     fd = fs.openSync(file, "r");
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile()) throw new Error(`Log path is not a regular file: ${file}`);
-    return { identity: fileIdentity(stat), offset: stat.size };
+    const { identity, size } = logFileStat(fd, file);
+    return { identity, offset: size };
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
       return { identity: null, offset: 0 };
@@ -118,11 +120,9 @@ function readLogGrowthBatch(
   let fd: number | undefined;
   try {
     fd = fs.openSync(file, "r");
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile()) throw new Error(`Log path is not a regular file: ${file}`);
-    const identity = fileIdentity(stat);
-    let position = cursor.identity === identity && stat.size >= safeOffset ? safeOffset : 0;
-    if (position >= stat.size) {
+    const { identity, size } = logFileStat(fd, file);
+    let position = cursor.identity === identity && size >= safeOffset ? safeOffset : 0;
+    if (position >= size) {
       return {
         chunks: [],
         cursor: { identity, offset: position },
@@ -132,8 +132,8 @@ function readLogGrowthBatch(
     }
 
     const chunks: Buffer[] = [];
-    for (let i = 0; i < maxChunks && position < stat.size; i += 1) {
-      const length = Math.min(chunkBytes, stat.size - position);
+    for (let i = 0; i < maxChunks && position < size; i += 1) {
+      const length = Math.min(chunkBytes, size - position);
       const chunk = Buffer.allocUnsafe(length);
       const bytesRead = fs.readSync(fd, chunk, 0, length, position);
       if (bytesRead <= 0) break;
@@ -143,7 +143,7 @@ function readLogGrowthBatch(
     return {
       chunks,
       cursor: { identity, offset: position },
-      hasMore: position < stat.size,
+      hasMore: position < size,
       missing: false,
     };
   } catch (err) {
@@ -194,15 +194,13 @@ export function boundedLogTailSince(
   let fd: number | undefined;
   try {
     fd = fs.openSync(file, "r");
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile()) return "";
-    const identity = fileIdentity(stat);
+    const { identity, size } = logFileStat(fd, file);
     const offset = Number.isSafeInteger(cursor.offset) && cursor.offset >= 0 ? cursor.offset : 0;
     if (cursor.identity !== null && cursor.identity !== identity) return "";
-    if (stat.size < offset || stat.size === offset) return "";
+    if (size <= offset) return "";
 
-    const position = Math.max(offset, stat.size - maxBytes);
-    const length = stat.size - position;
+    const position = Math.max(offset, size - maxBytes);
+    const length = size - position;
     const buffer = Buffer.allocUnsafe(length);
     const bytesRead = fs.readSync(fd, buffer, 0, length, position);
     let start = 0;

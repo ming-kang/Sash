@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, it } from "vitest";
-import { boundedLogTailSince, logTailCursor } from "./log-follow.js";
+import { afterEach, beforeEach, describe, it, vi } from "vitest";
+import { boundedLogTailSince, logTailCursor, readLogGrowth } from "./log-follow.js";
 
 describe("bounded startup log diagnostics", () => {
   let root: string;
@@ -14,6 +14,25 @@ describe("bounded startup log diagnostics", () => {
 
   afterEach(() => {
     fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("resets the cursor when two file IDs round to the same number", () => {
+    const file = path.join(root, "startup.err.log");
+    fs.writeFileSync(file, "truncated\n");
+    const original = fs.fstatSync;
+    let ino = 2n ** 53n;
+    vi.spyOn(fs, "fstatSync").mockImplementation(((...args: Parameters<typeof fs.fstatSync>) => {
+      const stat = original(...args);
+      stat.ino = typeof stat.ino === "bigint" ? ino : Number(ino);
+      return stat;
+    }) as typeof fs.fstatSync);
+
+    const cursor = logTailCursor(file);
+    ino++;
+    fs.writeFileSync(file, "replacement\n");
+    const growth = readLogGrowth(file, cursor);
+    assert.equal(Buffer.concat(growth.chunks).toString("utf8"), "replacement\n");
+    assert.equal(boundedLogTailSince(file, cursor), "");
   });
 
   it("reports only non-empty lines appended after the cursor", () => {
